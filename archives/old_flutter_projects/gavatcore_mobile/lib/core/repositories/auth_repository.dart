@@ -34,9 +34,14 @@ class AuthRepository {
   Future<bool> login(String email, String password) async {
     try {
       // Mock login logic - replace with real API call
-      if (email == 'admin@gavatcore.com' && password == 'admin123' ||
-          email == 'onur_mutlu' && password == 'gavatcore2024' ||
-          email == 'admin' && password == 'admin123') {
+      // Credentials come from build-time defines, never from source:
+      // flutter run --dart-define=PANEL_ADMIN_EMAIL=... --dart-define=PANEL_ADMIN_PASSWORD=...
+      const adminEmail = String.fromEnvironment('PANEL_ADMIN_EMAIL');
+      const adminPassword = String.fromEnvironment('PANEL_ADMIN_PASSWORD');
+      if (adminEmail.isNotEmpty &&
+          adminPassword.isNotEmpty &&
+          email == adminEmail &&
+          password == adminPassword) {
         
         // Generate a mock token
         final token = 'mock_token_${DateTime.now().millisecondsSinceEpoch}';
@@ -45,8 +50,7 @@ class AuthRepository {
         setAuthToken(token);
         await StorageService.instance.setString('user_email', email);
         await StorageService.instance.setBool('is_logged_in', true);
-        await StorageService.instance.setString('user_name', 
-          email == 'onur_mutlu' ? 'Onur Mutlu' : 'Admin User');
+        await StorageService.instance.setString('user_name', 'Admin User');
         await StorageService.instance.setString('user_role', 'admin');
         
         return true;

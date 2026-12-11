@@ -111,8 +111,8 @@ class UltimateExtremeInfrastructure:
             self.pg_pool = await asyncpg.create_pool(
                 host='localhost',
                 port=5432,
-                user='postgres',
-                password='postgres',
+                user=os.getenv('PG_USER', 'postgres'),
+                password=os.getenv('PG_PASSWORD', ''),
                 database='extreme_telegram',
                 min_size=10,
                 max_size=20

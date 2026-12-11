@@ -318,7 +318,7 @@ class GavatCoreSystemLauncher:
                     },
                     "baron": {
                         "persona_file": "data/personas/baron.json",
-                        "phone": "+905325566496",
+                        "phone": os.getenv("GAVATCORE_SYSTEM_PHONE", ""),
                         "display_name": "BaronBaba - Sokak Lideri"
                     },
                     "geisha": {
@@ -339,7 +339,7 @@ class GavatCoreSystemLauncher:
                             import json
                             with open(config["persona_file"], 'r', encoding='utf-8') as f:
                                 persona = json.load(f)
-                            phone = persona.get('phone', config['phone'])
+                            phone = persona.get('phone') or config['phone']
                         except:
                             phone = config['phone']
                     else:

@@ -31,8 +31,8 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # Telegram API credentials
-API_ID = int(os.getenv('TELEGRAM_API_ID', '22526488'))
-API_HASH = os.getenv('TELEGRAM_API_HASH', '69924629dedc1034559fb4527238212a')
+API_ID = int(os.getenv('TELEGRAM_API_ID', '0'))
+API_HASH = os.getenv('TELEGRAM_API_HASH', '')
 SESSION_DIR = Path('sessions')
 SESSION_DIR.mkdir(exist_ok=True)
 

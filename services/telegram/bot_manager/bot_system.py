@@ -52,7 +52,7 @@ class MasterBotAutomation:
             "baron": {
                 "persona_file": "data/personas/baron.json",
                 "launcher_script": "baron_simple_launcher.py",
-                "expected_phone": "+905325566496",
+                "expected_phone": os.getenv("GAVATCORE_SYSTEM_PHONE", ""),
                 "display_name": "BaronBaba - Sokak Lideri"
             },
             "geisha": {
@@ -203,7 +203,7 @@ class BaronSimpleLauncher:
         with open('data/personas/baron.json', 'r', encoding='utf-8') as f:
             persona = json.load(f)
         
-        phone = persona.get('phone', '+905325566496')
+        phone = (persona.get('phone') or os.getenv('GAVATCORE_SYSTEM_PHONE', ''))
         clean_phone = phone.replace('+', '')
         session_path = f'sessions/_{clean_phone}'
         

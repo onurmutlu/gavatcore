@@ -3,7 +3,7 @@
 Baron Bot Launcher — GavatCore Final Single-User CLI
 ====================================================
 
-Tek kullanıcı (Baron / +905325566496) için tüm launcher özelliklerini birleştirir:
+Tek kullanıcı (Baron / GAVATCORE_SYSTEM_PHONE) için tüm launcher özelliklerini birleştirir:
 - Persona + session yönetimi
 - Onay kodu / 2FA onay şifresi
 - Character Engine + GPT + AI blending
@@ -95,7 +95,7 @@ from services.telegram.baron_bot_handler import (
 logger = structlog.get_logger("baron_bot_launcher")
 
 PERSONA_FILE = "data/personas/baron.json"
-DEFAULT_PHONE = "+905325566496"
+DEFAULT_PHONE = os.getenv("GAVATCORE_SYSTEM_PHONE", "")
 BOT_KEY = "baron"
 VERSION = "1.1.0"
 

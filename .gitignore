@@ -101,3 +101,6 @@ backup_*.zip
 backup_*.tar.gz
 backups/
 backup_*/
+
+# Flutter/Dart tool cache (contains a local Chrome test profile)
+.dart_tool/
