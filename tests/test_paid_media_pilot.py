@@ -69,3 +69,63 @@ class PaidMediaTests(unittest.TestCase):
             if method=="getChatMember": return {"status":"administrator","can_post_messages":False}
             return self.api(method,**payload)
         with self.assertRaises(RuntimeError): check_channel(api)
+
+class ProductionQueueTests(unittest.TestCase):
+    setUp = PaidMediaTests.setUp
+    tearDown = PaidMediaTests.tearDown
+    api = PaidMediaTests.api
+    def test_upload_album_and_multipart(self):
+        from app.services.paid_media import multipart
+        from email.parser import BytesParser
+        from email.policy import default
+        png = b"\x89PNG\r\n\x1a\n" + b"sample"
+        mp4 = b"\x00\x00\x00\x18ftypmp42"
+        one = self.queue.upload(7, png)
+        two = self.queue.upload(7, mp4)
+        media = [{"type":"photo","media":one["id"]},{"type":"video","media":two["id"]}]
+        id = self.queue.create(7, 200, media, "caption", time.time(), draft=True)
+        self.assertFalse(self.queue.run_one(7,self.api,enabled=True))
+        self.assertFalse(self.queue.delete_upload(7,one["id"]))
+        self.assertFalse(self.queue.approve(8,id,time.time()))
+        self.assertTrue(self.queue.approve(7,id,time.time()))
+        self.assertTrue(self.queue.run_one(7,self.api,enabled=True))
+        method,payload=self.calls[-1]
+        files=payload.pop("files")
+        body,ctype=multipart(payload,files)
+        msg=BytesParser(policy=default).parsebytes(("Content-Type: "+ctype+"\r\nMIME-Version: 1.0\r\n\r\n").encode()+body)
+        parts={p.get_param("name",header="content-disposition"):p.get_payload(decode=True) for p in msg.iter_parts()}
+        self.assertEqual(parts["file0"],png)
+        self.assertEqual(parts["file1"],mp4)
+        self.assertIn(b"attach://file0",parts["media"])
+        self.assertTrue(self.queue.delete_upload(7,one["id"]))
+
+    def test_upload_isolation_and_type_validation(self):
+        with self.assertRaises(ValueError): self.queue.upload(7,b"<html>bad</html>")
+        item=self.queue.upload(7,b"\xff\xd8\xffsample")
+        self.assertEqual(self.queue.library(8),[])
+        self.assertFalse(self.queue.delete_upload(8,item["id"]))
+        with self.assertRaises(ValueError):
+            self.queue.create(8,50,[{"type":"photo","media":item["id"]}],"",time.time())
+        with self.assertRaises(ValueError):
+            self.queue.create(7,50,[{"type":"video","media":item["id"]}],"",time.time())
+
+    def test_idempotent_and_stale_schedule(self):
+        now=time.time()
+        first=self.queue.create(7,50,self.media,"same",now,draft=True,request_id="one")
+        second=self.queue.create(7,50,self.media,"same",now,draft=True,request_id="one")
+        self.assertEqual(first,second)
+        self.assertEqual(len(self.queue.history(7)),1)
+        self.assertTrue(self.queue.approve(7,first,now))
+        with patch("app.services.paid_media.time.time",return_value=now+301):
+            self.assertFalse(self.queue.run_one(7,self.api,enabled=True))
+        self.assertEqual(self.queue.history(7)[0]["status"],"draft")
+
+    def test_legacy_queue_migration_requires_approval(self):
+        import sqlite3
+        path=Path(self.tmp.name)/"legacy.db"
+        with sqlite3.connect(path) as db:
+            db.execute("CREATE TABLE paid_posts(id TEXT PRIMARY KEY,owner INTEGER,stars INTEGER,media TEXT,caption TEXT,due REAL,status TEXT,message_id INTEGER,created REAL)")
+            db.execute("INSERT INTO paid_posts VALUES('old',7,100,'[]','',?,'scheduled',NULL,?)",(time.time(),time.time()))
+        queue=Queue(path)
+        self.assertEqual(queue.history(7)[0]["status"],"draft")
+        self.assertFalse(queue.run_one(7,self.api,enabled=True))

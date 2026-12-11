@@ -57,16 +57,20 @@
         <h2>⭐ Premium İçerik Studio</h2><p class="muted">Pilot kanal: @harikakanalim · Fotoğraf, video veya 1–10 öğelik albüm</p>
         <label for="paid-key">Operatör anahtarı</label><input id="paid-key" type="password" autocomplete="off">
         <button type="button" class="secondary" id="paid-check">Kanal yetkisini doğrula</button>
+        <p id="paid-live" class="muted">Canlı durum: doğrulanmadı</p>
+        <div id="paid-drop" class="paid-drop"><label for="paid-files">Medya yükle veya buraya sürükle</label><input id="paid-files" type="file" accept="image/jpeg,image/png,video/mp4" multiple><small>JPEG/PNG 10 MiB, MP4 20 MiB; albüm toplam 40 MiB.</small></div>
+        <div id="paid-previews" class="paid-grid"></div>
+        <button type="button" id="paid-library-refresh" class="secondary">Medya kütüphanesini aç / yenile</button><div id="paid-library" class="paid-grid"></div>
         <form id="paid-form">
-          <label for="paid-items">Medya (her satır: photo veya video + bot file_id)</label>
+          <label for="paid-items">Seçili medya (photo veya video + file_id / yükleme referansı)</label>
           <textarea id="paid-items" required rows="4" placeholder="photo FILE_ID&#10;video FILE_ID"></textarea>
           <label for="paid-stars">Stars fiyatı</label><input id="paid-stars" type="number" min="1" max="25000" step="1" required value="100">
           <label for="paid-caption">Açıklama</label><textarea id="paid-caption" maxlength="1024" rows="3"></textarea>
           <label for="paid-due">Yayın tarihi ve saati (cihazın yerel saati)</label><input id="paid-due" type="datetime-local" required>
-          <button id="paid-submit" class="primary" type="submit">Onayla ve zamanla</button>
+          <button id="paid-submit" class="primary" type="submit">Taslak kaydet</button>
         </form>
         <p id="paid-status" role="status" aria-live="polite"></p>
-        <h3>Yayın geçmişi</h3><button id="paid-refresh" class="secondary" type="button">Geçmişi yenile</button>
+        <h3>Yayın geçmişi</h3><p id="paid-metrics" class="muted">Yayın istatistikleri yüklenmedi.</p><button id="paid-refresh" class="secondary" type="button">Geçmişi yenile</button>
         <ul id="paid-history"></ul>
       </section>
       <footer class="page-footer"><span>GavatCore / Kontrol paneli</span><span>Veriler 30 saniyede bir yenilenir</span></footer>

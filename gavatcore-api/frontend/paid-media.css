@@ -3,3 +3,7 @@
 #paid-media textarea { width: 100%; padding: 10px; font: inherit; border: 1px solid #a3b2ae; border-radius: 8px; }
 #paid-media input { max-width: 100%; }
 #paid-history li { overflow-wrap: anywhere; margin: 8px 0; }
+.paid-drop { border: 2px dashed #a3b2ae; border-radius: 12px; padding: 16px; margin: 16px 0; display: grid; gap: 8px; }
+.paid-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; margin:12px 0; }
+.paid-tile { display:grid; gap:8px; border:1px solid #e2e7df; padding:10px; border-radius:10px; overflow:hidden; }
+.paid-tile img,.paid-tile video { width:100%; max-height:180px; object-fit:contain; background:#112d29; border-radius:6px; }

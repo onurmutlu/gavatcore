@@ -1,0 +1,19 @@
+services:
+  panel:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile.paid-media
+    env_file:
+      - ${PAID_MEDIA_ENV_FILE:?Set PAID_MEDIA_ENV_FILE to a private absolute path}
+    ports:
+      - "127.0.0.1:${PAID_MEDIA_PORT:-18082}:8000"
+    volumes:
+      - paid-media-data:/var/lib/gavatcore
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  paid-media-data:
