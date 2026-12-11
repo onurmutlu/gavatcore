@@ -5,6 +5,7 @@
   <meta name="theme-color" content="#112d29"><title>GavatCore · Kontrol paneli</title>
   <link rel="icon" href="data:,"><link rel="stylesheet" href="./styles.css">
   <script type="module" src="./app.js"></script>
+  <link rel="stylesheet" href="./paid-media.css"><script type="module" src="./paid-media.js"></script>
 </head>
 <body>
   <div id="preview" class="preview" hidden>YEREL ÖNİZLEME · Örnek bot kayıtları, gerçek yerel veritabanı. Telegram bağlantısı yok.</div>
@@ -33,7 +34,7 @@
       <a class="brand" href="./"><span class="brand-mark">G</span> GavatCore</a>
       <p class="nav-caption">ÇALIŞMA ALANI</p>
       <a class="nav-link selected" href="#bots" aria-current="page"><span aria-hidden="true">▦</span> Bot yönetimi <span class="nav-arrow">↗</span></a>
-      <div class="sidebar-bottom"><span class="avatar" id="avatar">G</span><div><strong id="account-name"></strong><small>Panel hesabı</small></div><button id="logout" class="icon-button" aria-label="Çıkış yap" title="Çıkış yap">↪</button></div>
+      <a class="nav-link" href="#paid-media">⭐ Premium İçerik Studio</a><div class="sidebar-bottom"><span class="avatar" id="avatar">G</span><div><strong id="account-name"></strong><small>Panel hesabı</small></div><button id="logout" class="icon-button" aria-label="Çıkış yap" title="Çıkış yap">↪</button></div>
     </aside>
     <main class="main-content" id="bots">
       <header class="topbar"><span>Çalışma alanı <span class="slash">/</span> <strong>Bot yönetimi</strong></span><span class="connection" id="connection">Bağlanıyor…</span></header>
@@ -52,6 +53,22 @@
         <div id="bot-list" class="bot-list"></div>
       </section>
       <div class="capability-note"><span aria-hidden="true">ⓘ</span><p id="capability-reason">Süreç yönetimi kontrol ediliyor…</p></div>
+      <section class="bot-section" id="paid-media">
+        <h2>⭐ Premium İçerik Studio</h2><p class="muted">Pilot kanal: @harikakanalim · Fotoğraf, video veya 1–10 öğelik albüm</p>
+        <label for="paid-key">Operatör anahtarı</label><input id="paid-key" type="password" autocomplete="off">
+        <button type="button" class="secondary" id="paid-check">Kanal yetkisini doğrula</button>
+        <form id="paid-form">
+          <label for="paid-items">Medya (her satır: photo veya video + bot file_id)</label>
+          <textarea id="paid-items" required rows="4" placeholder="photo FILE_ID&#10;video FILE_ID"></textarea>
+          <label for="paid-stars">Stars fiyatı</label><input id="paid-stars" type="number" min="1" max="25000" step="1" required value="100">
+          <label for="paid-caption">Açıklama</label><textarea id="paid-caption" maxlength="1024" rows="3"></textarea>
+          <label for="paid-due">Yayın tarihi ve saati (cihazın yerel saati)</label><input id="paid-due" type="datetime-local" required>
+          <button id="paid-submit" class="primary" type="submit">Onayla ve zamanla</button>
+        </form>
+        <p id="paid-status" role="status" aria-live="polite"></p>
+        <h3>Yayın geçmişi</h3><button id="paid-refresh" class="secondary" type="button">Geçmişi yenile</button>
+        <ul id="paid-history"></ul>
+      </section>
       <footer class="page-footer"><span>GavatCore / Kontrol paneli</span><span>Veriler 30 saniyede bir yenilenir</span></footer>
     </main>
   </div>

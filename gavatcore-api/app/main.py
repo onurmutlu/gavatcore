@@ -7,6 +7,7 @@ Production-ready Bot-as-a-Service platform
 """
 
 import os
+import asyncio
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -22,7 +23,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.core.config import settings
 from app.database.connection import engine, create_tables
-from app.routes import auth, payment, bots, users
+from app.routes import auth, payment, bots, users, paid_media
 from app.core.exceptions import APIException
 
 
@@ -55,8 +56,12 @@ async def lifespan(app: FastAPI):
     
     logger.info("✅ GavatCore SaaS API started successfully")
     
-    yield
-    
+    task = asyncio.create_task(paid_media.worker())
+    try:
+        yield
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
     # Shutdown
     logger.info("🛑 Shutting down GavatCore SaaS API...")
     await engine.dispose()
@@ -142,6 +147,7 @@ app.include_router(communication_router, prefix="/api/analysis", tags=["Analysis
 
 from app.routes.panel import router as panel_router
 app.include_router(panel_router, prefix="/api/panel", tags=["Panel"])
+app.include_router(paid_media.router, prefix="/api/paid-media", tags=["Paid media"])
 panel_dist = Path(__file__).resolve().parents[1] / "frontend" / "dist"
 if panel_dist.is_dir():
     app.mount("/panel", StaticFiles(directory=panel_dist, html=True), name="panel")

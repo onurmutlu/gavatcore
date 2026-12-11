@@ -1,0 +1,5 @@
+#paid-media { padding: 24px; margin-top: 24px; }
+#paid-media form { display: grid; gap: 10px; margin-top: 15px; max-width: 680px; }
+#paid-media textarea { width: 100%; padding: 10px; font: inherit; border: 1px solid #a3b2ae; border-radius: 8px; }
+#paid-media input { max-width: 100%; }
+#paid-history li { overflow-wrap: anywhere; margin: 8px 0; }
