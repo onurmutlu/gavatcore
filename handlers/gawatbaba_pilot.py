@@ -45,6 +45,7 @@ class Outcome(Enum):
     BLOCKED = auto()
     LIMIT_REACHED = auto()
     UNAVAILABLE = auto()
+    HANDOFF = auto()
 
 
 @dataclass(frozen=True)

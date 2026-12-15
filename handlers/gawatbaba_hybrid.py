@@ -9,6 +9,7 @@ from contextlib import closing
 from time import time
 from uuid import UUID, uuid4
 
+from handlers.customer_crm import Card, PrivateCRM, eligible
 from handlers.gawatbaba_pilot import (
     MAX_INPUT_CHARS, Admission, GawatBabaPilot, Mode, Outcome, Result, Route, Verdict,
 )
@@ -269,15 +270,34 @@ class HybridStore:
 
 
 class HybridPilot:
-    def __init__(self, store: HybridStore, **router_options):
+    def __init__(self, store: HybridStore, *, crm: PrivateCRM | None = None, **router_options):
         self.store = store
+        self.crm = crm
         self.router = GawatBabaPilot(persona=HYBRID_PERSONA, **router_options)
 
-    async def reply(self, session: UUID, text: str, admission: Admission) -> Result:
+    def operator_card(self, session: UUID, customer: UUID, operator: Operator) -> Card | None:
+        # The host must bind these opaque IDs to each other, not accept client identifiers.
+        if not self.crm or not isinstance(operator, Operator) or operator.authorized is not True:
+            return None
+        with closing(self.store._open()) as db:
+            assignment = db.execute("SELECT operator FROM hybrid_sessions WHERE ref=? AND state='human'",
+                                    (_id(session),)).fetchone()
+        if assignment != (_id(operator.ref),) or not self.crm.store.bound(session, customer):
+            return None
+        generation, card = self.crm.store.snapshot(customer)
+        # Operator gets topics only, not model inputs or an unrestricted transcript.
+        return Card(card.open_topics, card.recently_closed_topics, ()) if generation else None
+
+    async def reply(self, session: UUID, text: str, admission: Admission, *,
+                    customer: UUID | None = None) -> Result:
         if (not isinstance(text, str) or len(text) > MAX_INPUT_CHARS or not text.strip()
                 or not isinstance(admission, Admission)):
             return Result(Outcome.BLOCKED)
         normalized = _normalized(text)
+        if (self.crm and customer is not None and
+                (admission.mode is Mode.PRIVATE or normalized == "/unut") and
+                not self.crm.store.bind(session, customer)):
+            return Result(Outcome.BLOCKED)
         current = self.store.snapshot(session)
         if current is None:
             self.store.start(session)
@@ -290,6 +310,17 @@ class HybridPilot:
             return Result(Outcome.OK, Route.STATIC, ACTIVE if state == "human" else PENDING)
         if normalized == "/start":
             return Result(Outcome.OK, Route.STATIC, NOTICE)
+        if self.crm and customer is not None and normalized in {"/hatirla", "/unut"}:
+            # Forget remains available even if access to private replies was withdrawn.
+            if normalized == "/hatirla" and not eligible(admission):
+                return Result(Outcome.BLOCKED)
+            remember = normalized == "/hatirla"
+            self.crm.store.set_memory(customer, remember)
+            return Result(Outcome.OK, Route.STATIC, (
+                "Geçmişi hatırlama açıldı. Son mesajlar 14 gün, konuşulan konular 30 gün "
+                "yerel olarak kalır. Kapatmak ve geçmişi silmek için /unut yaz."
+                if remember else "Yerel sohbet geçmişin ve konu kartın silindi."
+            ))
         if state == "human":
             return Result(Outcome.BLOCKED)
         if state == "pending":
@@ -304,7 +335,18 @@ class HybridPilot:
                 if self.store.snapshot(session) != current:
                     return Result(Outcome.BLOCKED)
                 return Result(Outcome.OK, Route.STATIC, correction)
-        result = await self.router.reply(text, admission)
+        if self.crm is not None and admission.mode is Mode.PRIVATE:
+            if customer is None:
+                return Result(Outcome.BLOCKED)
+            result = await self.crm.reply(
+                customer, text, admission, HYBRID_PERSONA,
+                still_active=lambda: self.store.snapshot(session) == current,
+            )
+            if result.outcome is Outcome.HANDOFF and self.store.snapshot(session) == current:
+                self.store.request_handoff(session)
+                return Result(Outcome.OK, Route.STATIC, PENDING)
+        else:
+            result = await self.router.reply(text, admission)
         # If a person requested a handoff while this reply was generated, discard it.
         if self.store.snapshot(session) != current:
             return Result(Outcome.BLOCKED)
