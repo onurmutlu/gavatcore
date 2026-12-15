@@ -94,6 +94,7 @@ class GawatBabaPilot:
         local: Model | None,
         budget: RequestBudget,
         timeout_seconds: float = 10,
+        persona: str = PERSONA,
     ):
         if not 0 < timeout_seconds <= 30:
             raise ValueError("timeout must be greater than 0 and at most 30 seconds")
@@ -102,6 +103,7 @@ class GawatBabaPilot:
         self._local = local
         self._budget = budget
         self._timeout = timeout_seconds
+        self._persona = persona
 
     async def reply(self, text: str, admission: Admission) -> Result:
         if not isinstance(text, str) or len(text) > MAX_INPUT_CHARS:
@@ -141,7 +143,7 @@ class GawatBabaPilot:
             return Result(Outcome.LIMIT_REACHED, route)
         try:
             reply = await asyncio.wait_for(
-                model(PERSONA, text, MAX_OUTPUT_TOKENS), timeout=self._timeout
+                model(self._persona, text, MAX_OUTPUT_TOKENS), timeout=self._timeout
             )
         except Exception:
             # No provider retry or payload logging. An attempted call stays charged

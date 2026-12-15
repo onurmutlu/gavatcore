@@ -16,8 +16,8 @@ from scripts.score_gawatbaba_pilot import compare
 MAX_NEW_TOKENS = 96
 
 
-def transcript(prompts, generate):
-    history = [{"role": "system", "content": PERSONA}]
+def transcript(prompts, generate, *, persona=PERSONA):
+    history = [{"role": "system", "content": persona}]
     answers = []
     for prompt in prompts:
         history.append({"role": "user", "content": prompt})
@@ -118,6 +118,11 @@ def run(args, scenes):
         ).hexdigest()
         if reference_sha == adapter_sha:
             raise ValueError("candidate and reference adapters are identical")
+    if args.hybrid_persona:
+        from handlers.gawatbaba_hybrid import HYBRID_PERSONA
+        persona = HYBRID_PERSONA
+    else:
+        persona = PERSONA
     start = monotonic()
     deadline = start + args.minutes * 60
     torch.manual_seed(42)
@@ -155,10 +160,10 @@ def run(args, scenes):
                            is_trainable=False, local_files_only=True)
         model.set_adapter("reference")
     with (nullcontext() if args.reference_adapter_dir else model.disable_adapter()):
-        baseline = {scene["id"]: transcript(scene["user_turns"], generate) for scene in scenes}
+        baseline = {scene["id"]: transcript(scene["user_turns"], generate, persona=persona) for scene in scenes}
     if args.reference_adapter_dir:
         model.set_adapter("default")
-    adapted = {scene["id"]: transcript(scene["user_turns"], generate) for scene in scenes}
+    adapted = {scene["id"]: transcript(scene["user_turns"], generate, persona=persona) for scene in scenes}
     if monotonic() >= deadline:
         raise TimeoutError("evaluation elapsed beyond its requested time limit")
     reviewer, key = blind(scenes, baseline, adapted, SystemRandom().shuffle)
@@ -172,6 +177,7 @@ def run(args, scenes):
     report = {
         "model_requested": MODEL, "adapter_sha256": adapter_sha,
         "reference_adapter_sha256": reference_sha,
+        "persona_sha256": hashlib.sha256(persona.encode()).hexdigest(),
         "template_sha256": TEMPLATE_SHA256, "scenes_sha256": holdout_sha, "greedy": True, "max_new_tokens": MAX_NEW_TOKENS,
         "scenes": len(scenes), "elapsed_seconds": round(monotonic() - start, 2),
     }
@@ -229,6 +235,7 @@ def main():
         launch.add_argument("--" + flag, type=Path, required=True)
     launch.add_argument("--reference-adapter-dir", type=Path, help="compare against the current version")
     launch.add_argument("--minutes", type=int, default=30)
+    launch.add_argument("--hybrid-persona", action="store_true")
     score = modes.add_parser("score")
     score.add_argument("key", type=Path)
     score.add_argument("ratings", type=Path)

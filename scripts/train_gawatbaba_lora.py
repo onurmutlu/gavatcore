@@ -18,27 +18,30 @@ TARGET = re.compile(
 )
 IGNORE = -100
 SEQ_CAP = 256
+HYBRID_SEQ_CAP = 384
 MAX_STEPS = 30
 
 
-def make_labels(ids, mask):
-    if len(ids) != len(mask) or not 2 <= len(ids) <= SEQ_CAP or mask[0]:
+def make_labels(ids, mask, *, cap=SEQ_CAP):
+    if len(ids) != len(mask) or not 2 <= len(ids) <= cap or mask[0]:
         raise ValueError("invalid input length or assistant mask")
     if any(m not in (0, 1) for m in mask) or not any(mask):
         raise ValueError("assistant target mask is empty or invalid")
     return [token if keep else IGNORE for token, keep in zip(ids, mask)]
 
 
-def prepare_rows(tokenizer, template, rows):
+def prepare_rows(tokenizer, template, rows, *, persona=None):
     ready = []
     for row in rows:
         messages = to_sft(row)["messages"]
+        if persona is not None:
+            messages[0] = {"role": "system", "content": persona}
         item = tokenizer.apply_chat_template(
             messages, chat_template=template, tokenize=True, return_dict=True,
             return_assistant_tokens_mask=True, enable_thinking=False, add_generation_prompt=False,
         )
         ids, mask = item["input_ids"], item["assistant_masks"]
-        labels = make_labels(ids, mask)
+        labels = make_labels(ids, mask, cap=HYBRID_SEQ_CAP if persona else SEQ_CAP)
         text = tokenizer.decode([i for i, m in zip(ids, mask) if m], skip_special_tokens=False)
         parts = text.split(tokenizer.eos_token)
         replies = [m["content"].strip() for m in messages if m["role"] == "assistant"]
@@ -189,16 +192,24 @@ def gpu_train(args):
         raise ValueError("template does not match the verified TRL hash")
     template = template_bytes.decode("utf-8")
     rows = read_jsonl(SOURCE)
-    validate(rows, read_jsonl(HOLDOUT))
+    holdout = read_jsonl(HOLDOUT)
+    if args.extra_holdout:
+        holdout += read_jsonl(args.extra_holdout)
+    validate(rows, holdout)
+    if args.hybrid_persona:
+        from handlers.gawatbaba_hybrid import HYBRID_PERSONA
+        persona = HYBRID_PERSONA
+    else:
+        persona = None
     feedback_report = {}
     if args.reviewed_feedback:
         train, val, feedback_report = stage(
-            read_jsonl(args.reviewed_feedback), rows, read_jsonl(HOLDOUT), steps=args.steps,
+            read_jsonl(args.reviewed_feedback), rows, holdout, steps=args.steps,
         )
     else:
         train, val = split_data(rows)
-    training = prepare_rows(tokenizer, template, train)
-    validation = prepare_rows(tokenizer, template, val)
+    training = prepare_rows(tokenizer, template, train, persona=persona)
+    validation = prepare_rows(tokenizer, template, val, persona=persona)
 
     torch.cuda.reset_peak_memory_stats()
     model = Qwen3_5ForConditionalGeneration.from_pretrained(
@@ -217,7 +228,8 @@ def gpu_train(args):
         raise RuntimeError("adapter artifact not found")
     report = {
         "mode": "gpu_pilot", "model_size": args.model_size, "targets": targets,
-        "max_length": SEQ_CAP, "elapsed_seconds": round(monotonic() - t0, 2),
+        "persona": "hybrid-v2" if args.hybrid_persona else "original-v1",
+        "max_length": HYBRID_SEQ_CAP if persona else SEQ_CAP, "elapsed_seconds": round(monotonic() - t0, 2),
         "peak_allocated_gib": round(torch.cuda.max_memory_allocated() / 1024**3, 2),
         **result,
         **feedback_report,
@@ -233,6 +245,8 @@ def main():
     mode.add_argument("--run", action="store_true", help="use an already-running local CUDA machine")
     parser.add_argument("--model-dir", type=Path)
     parser.add_argument("--template", type=Path)
+    parser.add_argument("--extra-holdout", type=Path, help="protect another frozen eval set")
+    parser.add_argument("--hybrid-persona", action="store_true")
     parser.add_argument("--reviewed-feedback", type=Path, help="approved synthetic JSONL, never live chat")
     parser.add_argument("--out-dir", type=Path)
     parser.add_argument("--model-size", choices=("4B", "9B"), default="9B")
