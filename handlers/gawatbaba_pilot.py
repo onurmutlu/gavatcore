@@ -36,6 +36,7 @@ class Verdict(Enum):
 
 class Route(Enum):
     STATIC = auto()
+    REVIEWED = auto()
     EXTERNAL = auto()
     LOCAL = auto()
 
@@ -94,9 +95,11 @@ class GawatBabaPilot:
         local: Model | None,
         budget: RequestBudget,
         timeout_seconds: float = 10,
+        reviewed_lookup: Callable[[str], str | None] | None = None,
     ):
         if not 0 < timeout_seconds <= 30:
             raise ValueError("timeout must be greater than 0 and at most 30 seconds")
+        self._reviewed_lookup = reviewed_lookup
         self._review = review
         self._external = external
         self._local = local
@@ -135,6 +138,18 @@ class GawatBabaPilot:
             return Result(Outcome.BLOCKED)
         if verdict is not expected:
             return Result(Outcome.BLOCKED)
+        if admission.mode is Mode.NORMAL and self._reviewed_lookup is not None:
+            try:
+                saved = self._reviewed_lookup(text)
+                if saved is not None:
+                    if (not isinstance(saved, str) or not saved.strip()
+                            or len(saved) > MAX_REPLY_CHARS
+                            or self._review(saved, admission) is not expected):
+                        return Result(Outcome.BLOCKED)
+                    return Result(Outcome.OK, Route.REVIEWED, saved.strip())
+            except Exception:
+                # An unavailable store must not leak the message to a provider.
+                return Result(Outcome.UNAVAILABLE, Route.REVIEWED)
         if model is None:
             return Result(Outcome.UNAVAILABLE, route)
         if not self._budget.reserve():
