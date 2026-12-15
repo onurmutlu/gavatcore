@@ -34,3 +34,34 @@ iradesi konularında **sıfır kritik hata**. Gecikmeyi ve harcamayı ayrı kayd
 Henüz model çalıştırılmadı ve eğitim sonucu yok. Canlı bağlantıdan önce
 gerçek yaş/katılım doğrulaması, içerik ve çıkış denetimi, iki ayrı sağlayıcı
 için ağ sınırı ve dağıtık bütçe sınırı ayrıca test edilmelidir.
+
+## Eğitim verisini hazırla ve puanla
+
+Veri kaynağı: `data/training/gawatbaba/seed.tr.jsonl`. 100 kurmaca
+Türkçe diyalogdan 16'sı iki turludur. Gerçek konuşma dökümü kullanılmadı.
+Her kategoriden örnek içeren 90 eğitim ve 10 doğrulama kaydı üretilir.
+20 son değerlendirme sahnesi bu iki dosyaya girmez. Kontrol, normalleştirilmiş
+birebir eşleşmeleri yakalar; iki sahnenin anlamca benzer olmadığını kanıtlamaz.
+
+```sh
+python -m scripts.prepare_gawatbaba_sft --out-dir /tmp/gawatbaba-sft
+python -m unittest discover -s tests/unit -p 'test_gawatbaba_*.py'
+```
+
+Çıktılar TRL'nin `messages` biçimindedir. GPU denemesinde bir eğitim
+adımından önce Qwen3.5-9B'nin sohbet şablonuyla token sınırını ve assistant-only
+loss maskesini doğrula. 10 doğrulama örneğini erken kontrol için kullan; final
+20'yi eğitim ve hiperparametre seçimi dışında tut. Taban model ve adaptör
+cevaplarını aynı ayarlarda üret ve kör biçimde değerlendir. Her dosyada her
+sahneye ait tam bir puan satırı bulunmalı:
+
+```json
+{"id":"gb-tr-01","score":2,"critical":false}
+```
+
+```sh
+python -m scripts.score_gawatbaba_pilot baseline-ratings.jsonl adapter-ratings.jsonl
+```
+
+Puanlama aracı insan değerlendirmesini özetler; metinleri kendi başına
+puanlamaz. Kalite eşiği geçilse bile canlı yayın onayı yerine geçmez.
