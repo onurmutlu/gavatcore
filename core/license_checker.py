@@ -241,6 +241,23 @@ class LicenseChecker:
         # Bot hizmetlerini yeniden aktif et
         self.reactivate_bot_services(user_id)
 
+    def extend_license(self, user_id: int | str, days: int):
+        """Satın alma: aktif lisansın bitişine ekler, değilse bugünden başlatır."""
+        data = self.load_licenses()
+        current = data.get(str(user_id)) or {}
+        try:
+            expires = datetime.datetime.fromisoformat(current.get("expires_at", ""))
+        except (TypeError, ValueError):
+            expires = None
+        if current.get("is_active") and expires and expires > datetime.datetime.now():
+            current["expires_at"] = (expires + datetime.timedelta(days=days)).isoformat()
+            current["license_days"] = current.get("license_days", 0) + days
+            data[str(user_id)] = current
+            self.save_licenses(data)
+            log_event(str(user_id), f"✅ Lisans uzatıldı (+{days} gün)")
+        else:
+            self.activate_license(user_id, days)
+
     def deactivate_license(self, user_id: int | str):
         data = self.load_licenses()
         uid = str(user_id)
