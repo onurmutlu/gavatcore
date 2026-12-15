@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d0e15">
+  <title>Mağaza Yönetimi · GavatCore</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="./theme.css?v=20261106">
+  <style>
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; padding:16px 14px calc(28px + env(safe-area-inset-bottom)); color:var(--text-main); background:var(--bg-gradient); font-family:var(--font-sans); }
+    main { width:min(820px,100%); margin:0 auto; }
+    header,.panel,.card { background:var(--surface); border:1px solid var(--surface-border); border-radius:18px; padding:18px; margin-bottom:14px; }
+    header { background:var(--gradient-hero); }
+    h1 { margin:0 0 8px; font-size:1.45rem; } h2 { margin:0 0 12px; font-size:1.05rem; }
+    p { color:var(--text-muted); line-height:1.5; }
+    label { display:block; margin:10px 0 5px; font-size:.82rem; font-weight:600; }
+    input,textarea,select { width:100%; padding:11px 12px; color:var(--text-main); background:rgba(0,0,0,.2); border:1px solid var(--surface-border); border-radius:10px; font:inherit; }
+    textarea { min-height:88px; resize:vertical; }
+    button,.button { padding:11px 15px; border:0; border-radius:11px; background:var(--primary-gradient); color:white; font:inherit; font-weight:700; cursor:pointer; }
+    button:disabled { opacity:.55; cursor:wait; }
+    .secondary { background:transparent; color:var(--text-main); border:1px solid var(--surface-border); }
+    .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+    .row { display:flex; gap:9px; align-items:center; flex-wrap:wrap; }
+    .row > * { flex:1; }
+    .muted { color:var(--text-muted); font-size:.8rem; }
+    .error { color:#ff7189; } .success { color:#4adea6; }
+    .item { border-top:1px solid var(--surface-border); padding:12px 0; }
+    .item:first-child { border-top:0; }
+    .badge { display:inline-block; padding:3px 8px; border:1px solid var(--surface-border); border-radius:999px; font-size:.72rem; color:var(--text-muted); }
+    .hidden { display:none !important; }
+    #storeUrl { overflow-wrap:anywhere; }
+    @media(max-width:560px) { .grid { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <a href="./index.html" class="muted" style="color:inherit">← Panele dön</a>
+      <h1>⭐ Stars Mağazası</h1>
+      <p>Tek seferlik Telegram Stars tahsilatı, dijital teslimat ve 30 günlük VIP üyelikler. VIP yenileme otomatik değildir.</p>
+    </header>
+    <section class="panel">
+      <h2>Satıcı hesabı</h2>
+      <label for="account">Business hesabı / ayrı sekreter botu</label>
+      <select id="account"></select>
+      <p id="botState" class="muted"></p>
+    </section>
+    <section class="panel">
+      <h2>Mağaza bilgileri</h2>
+      <label for="storeTitle">Mağaza adı</label><input id="storeTitle" maxlength="80" placeholder="Örn. Lara'nın mağazası">
+      <label for="storeDescription">Kısa açıklama</label><textarea id="storeDescription" maxlength="500" placeholder="Satılan ürünler ve teslimat hakkında kısa açıklama"></textarea>
+      <label for="supportContact">Müşteri destek iletişimi (Telegram kullanıcı adı veya URL)</label><input id="supportContact" maxlength="160" placeholder="@kullanici veya https://t.me/kullanici">
+      <label for="refundPolicy">İade politikası</label><textarea id="refundPolicy" maxlength="4000" placeholder="Satış, teslimat ve iade koşullarınızı açıkça yazın. Hukuki metin için uzman incelemesi alın."></textarea>
+      <label for="termsPolicy">Kullanım koşulları</label><textarea id="termsPolicy" maxlength="4000" placeholder="Kullanım ve üyelik koşullarınızı yazın."></textarea>
+      <div class="row" style="margin-top:12px"><button id="saveStore" type="button">Mağazayı kaydet</button><button id="copyLink" class="secondary hidden" type="button">Bağlantıyı kopyala</button></div>
+      <p id="storeUrl" class="muted"></p>
+      <p class="muted">Ürün bağlantısı yalnızca bu satıcı hesabına aittir. Mağaza, sekreter botunun Business bağlantısı ve gerekli Telegram kanal izinleri doğrulanmadan ödeme alamaz.</p>
+    </section>
+    <section class="panel">
+      <h2>Ürün ekle</h2>
+      <div class="grid">
+        <div><label for="productType">Ürün türü</label><select id="productType"><option value="digital">Dijital ürün</option><option value="vip">VIP kanal üyeliği · 30 gün</option></select></div>
+        <div><label for="productPrice">Fiyat (Stars)</label><input id="productPrice" type="number" min="1" max="25000" step="1" placeholder="250"></div>
+        <div><label for="stockQuantity">Stok (boş = sınırsız)</label><input id="stockQuantity" type="number" min="0" step="1" placeholder="Sınırsız"></div>
+      </div>
+      <label for="productTitle">Ürün adı</label><input id="productTitle" maxlength="120">
+      <label for="productDescription">Açıklama</label><textarea id="productDescription" maxlength="500"></textarea>
+      <div id="digitalFields">
+        <label for="deliveryText">Ödeme sonrası teslim edilecek metin veya bağlantı</label><textarea id="deliveryText" maxlength="4000" placeholder="İndirme bağlantısı, lisans kodu veya teslimat bilgisi"></textarea>
+        <label for="deliveryFile">İsteğe bağlı dosya(lar)</label><input id="deliveryFile" type="file" accept=".jpg,.jpeg,.png,.mp4,.pdf,.zip" multiple>
+        <p class="muted">Dosyalar sunucuda özel olarak saklanır ve ödeme doğrulanınca sekreter botu üzerinden gönderilir.</p>
+      </div>
+      <div id="vipFields" class="hidden">
+        <label for="vipChannel">VIP kanal/grup ID</label><input id="vipChannel" type="number" placeholder="-100…">
+        <p class="muted">Sekreter botunu kanala yönetici ekleyin ve davet bağlantısı oluşturma/üyeleri kısıtlama izinlerini verin. Üyelik 30 günlüktür, tek seferlik ödenir.</p>
+      </div>
+      <button id="createProduct" type="button" style="margin-top:12px">Ürünü kaydet</button>
+    </section>
+    <section class="panel"><h2>Ürünler</h2><div id="products" class="muted">Yükleniyor…</div></section>
+    <section class="panel"><div class="row"><h2 style="margin:0">Siparişler</h2><button id="refreshOrders" class="secondary" type="button">Yenile</button></div><div id="orders" class="muted" style="margin-top:10px">Yükleniyor…</div></section>
+    <p id="notice" role="status" aria-live="polite"></p>
+  </main>
+  <script>
+    const tg = window.Telegram?.WebApp;
+    tg?.ready(); tg?.expand();
+    const token = localStorage.getItem('gavatcore_token');
+    let activeStore = null;
+    let accounts = [];
+    let activeProducts = [];
+    let editingProduct = null;
+    let loadingProduct = false;
+    const $ = id => document.getElementById(id);
+    const safe = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+    function notice(text, error = false) { $('notice').textContent = text; $('notice').className = error ? 'error' : 'success'; }
+    async function api(path, method = 'GET', body) {
+      if (!token) throw new Error('Önce ana MiniApp içinde oturum açın.');
+      const response = await fetch('/api' + path, {method, headers:{Authorization:`Bearer ${token}`,...(body ? {'Content-Type':'application/json'}:{})}, body:body ? JSON.stringify(body):undefined});
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'İstek tamamlanamadı.');
+      return data;
+    }
+    function accountId() { return Number($('account').value); }
+    async function loadAccounts() {
+      const data = await api('/creators/secretary-bots');
+      accounts = data.bots || [];
+      $('account').innerHTML = accounts.map(item => `<option value="${Number(item.account_id)}">${safe(item.account_name)}${item.ready ? ` · @${safe(item.username || '')}` : ' · hazır değil'}</option>`).join('');
+      $('account').addEventListener('change', loadDashboard);
+      if (accounts.length) await loadDashboard();
+      else $('botState').textContent = 'Önce bir Business hesabı oluşturup satıcıya özel sekreter botunu bağlayın.';
+    }
+    async function loadDashboard() {
+      const selected = accounts.find(item => Number(item.account_id) === accountId());
+      $('botState').textContent = selected?.ready ? `Hazır · @${selected.username || selected.bot_id}` : (selected?.reason || 'Sekreter botu henüz hazır değil.');
+      try {
+        const [storeData, productData, orderData] = await Promise.all([
+          api(`/creators/store?account_id=${accountId()}`),
+          api(`/creators/store/products?account_id=${accountId()}`),
+          api(`/creators/store/orders?account_id=${accountId()}`)
+        ]);
+        activeStore = storeData.store || null;
+        $('storeTitle').value = activeStore?.display_name || '';
+        $('storeDescription').value = activeStore?.description || '';
+        $('supportContact').value = activeStore?.support_contact || '';
+        $('refundPolicy').value = activeStore?.refund_policy || '';
+        $('termsPolicy').value = activeStore?.terms_policy || '';
+        const url = activeStore?.slug ? `${location.origin}/miniapp/shop.html?store=${encodeURIComponent(activeStore.slug)}` : '';
+        $('storeUrl').textContent = url ? `Mağaza bağlantısı: ${url}` : 'Mağaza bağlantısını oluşturmak için mağaza bilgilerini kaydedin.';
+        $('copyLink').classList.toggle('hidden', !url);
+        renderProducts(productData.products || []);
+        renderOrders(orderData.orders || []);
+      } catch (error) { notice(error.message, true); }
+    }
+    function renderProducts(products) {
+      activeProducts = products;
+      $('products').innerHTML = products.length ? products.map(item => {
+        const availability = !item.is_active ? 'Pasif' : item.stock_quantity === 0 ? 'Stok tükendi' : 'Satışta';
+        return `<article class="item"><strong>${safe(item.title)}</strong> <span class="badge">${item.product_type === 'vip' ? 'VIP · 30 gün' : 'Dijital'}</span><p class="muted">${Number(item.stars_price)} ⭐ · ${safe(item.description || '')} · ${item.stock_quantity == null ? 'Sınırsız stok' : `Stok: ${Number(item.stock_quantity)}`} · ${availability}</p><div class="row"><button class="secondary" type="button" data-edit="${Number(item.id)}">Düzenle</button><button class="secondary" type="button" data-toggle="${Number(item.id)}">${item.is_active ? 'Satışı durdur' : 'Satışa aç'}</button></div></article>`;
+      }).join('') : 'Henüz ürün yok.';
+      $('products').querySelectorAll('[data-edit]').forEach(button => button.addEventListener('click', () => editProduct(Number(button.dataset.edit))));
+      $('products').querySelectorAll('[data-toggle]').forEach(button => button.addEventListener('click', () => toggleProduct(Number(button.dataset.toggle))));
+    }
+    function editProduct(productId) {
+      editingProduct = activeProducts.find(item => Number(item.id) === productId);
+      if (!editingProduct) return;
+      $('productType').value = editingProduct.product_type;
+      loadingProduct = true;
+      $('productType').dispatchEvent(new Event('change'));
+      loadingProduct = false;
+      $('productTitle').value = editingProduct.title || '';
+      $('productDescription').value = editingProduct.description || '';
+      $('productPrice').value = Number(editingProduct.stars_price);
+      $('stockQuantity').value = editingProduct.stock_quantity == null ? '' : Number(editingProduct.stock_quantity);
+      $('deliveryText').value = editingProduct.delivery_text || '';
+      $('deliveryFile').value = '';
+      $('vipChannel').value = editingProduct.vip_channel_id || '';
+      $('createProduct').textContent = 'Ürün değişikliklerini kaydet';
+      notice('Ürün düzenleme formuna yüklendi.');
+    }
+    async function toggleProduct(productId) {
+      const item = activeProducts.find(product => Number(product.id) === productId);
+      if (!item) return;
+      try {
+        await api('/creators/store/products', 'POST', {
+          account_id:accountId(), product_id:productId, title:item.title, description:item.description || '',
+          product_type:item.product_type, stars_price:Number(item.stars_price),
+          delivery_text:item.delivery_text || '', delivery_file_paths:item.delivery_file_paths || [],
+          vip_channel_id:item.vip_channel_id || null, vip_duration_days:item.vip_duration_days || null,
+          stock_quantity:item.stock_quantity == null ? null : Number(item.stock_quantity),
+          is_active:!item.is_active
+        });
+        notice(item.is_active ? 'Ürün satışı durduruldu.' : 'Ürün satışa açıldı.');
+        await loadDashboard();
+      } catch (error) { notice(error.message, true); }
+    }
+    function renderOrders(orders) {
+      const statuses = {pending:'Ödeme bekliyor',paid:'Ödendi',delivering:'Teslimat sürüyor',delivered:'Teslim edildi',delivery_failed:'Teslimat hatası',refund_processing:'İade sürüyor',refund_failed:'İade sonucu doğrulanmalı',refunded:'İade edildi',expired:'Süresi doldu'};
+      $('orders').innerHTML = orders.length ? orders.map(order => `<article class="item"><div class="row"><strong>#${safe(order.id)} · ${safe(order.product_title)}</strong><span class="badge">${safe(statuses[order.status] || order.status)}</span></div><p class="muted">${Number(order.stars_amount)} ⭐ · Alıcı ${safe(order.buyer_telegram_id || 'henüz yok')} · ${safe(order.created_at || '')}</p>${['delivered','delivery_failed','paid','refund_failed'].includes(order.status) ? `<button class="secondary" type="button" data-refund="${safe(order.id)}">İade başlat</button>` : ''}</article>`).join('') : 'Henüz sipariş yok.';
+      $('orders').querySelectorAll('[data-refund]').forEach(button => button.addEventListener('click', () => refundOrder(button)));
+    }
+    async function saveStore() {
+      try {
+        const data = await api('/creators/store', 'POST', {
+          account_id:accountId(), display_name:$('storeTitle').value.trim(), description:$('storeDescription').value.trim(),
+          support_contact:$('supportContact').value.trim(), refund_policy:$('refundPolicy').value.trim(),
+          terms_policy:$('termsPolicy').value.trim()
+        });
+        activeStore = data.store;
+        notice('Mağaza kaydedildi.');
+        await loadDashboard();
+      } catch (error) { notice(error.message, true); }
+    }
+    async function createProduct() {
+      const price = Number($('productPrice').value);
+      const stockInput = $('stockQuantity').value.trim();
+      const stockQuantity = stockInput ? Number(stockInput) : null;
+      const productType = $('productType').value;
+      if (!activeStore?.slug) return notice('Önce mağaza bilgilerini kaydedin.', true);
+      if (!Number.isInteger(price) || price < 1 || price > 25000) return notice('Fiyat 1–25.000 Stars arasında tam sayı olmalı.', true);
+      if (stockQuantity !== null && (!Number.isSafeInteger(stockQuantity) || stockQuantity < 0)) return notice('Stok boş veya sıfırdan büyük/eşit tam sayı olmalı.', true);
+      let deliveryFilePaths = productType === 'digital' && editingProduct?.product_type === 'digital'
+        ? (editingProduct.delivery_file_paths || []) : [];
+      const files = Array.from($('deliveryFile').files || []);
+      if (files.length > 10) return notice('Bir ürün için en fazla 10 dosya ekleyin.', true);
+      if (productType === 'digital' && files.length) {
+        const form = new FormData();
+        files.forEach(file => form.append('files', file));
+        form.append('creator', $('storeTitle').value.trim() || 'store');
+        form.append('account_id', String(accountId()));
+        try {
+          const response = await fetch('/api/creators/upload', {method:'POST', headers:{Authorization:`Bearer ${token}`}, body:form});
+          const upload = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(upload.detail || 'Dosya yüklenemedi.');
+          deliveryFilePaths = upload.storage_paths || (upload.storage_path ? [upload.storage_path] : []);
+        } catch (error) { return notice(error.message, true); }
+      }
+      const body = {
+        account_id:accountId(), title:$('productTitle').value.trim(), description:$('productDescription').value.trim(),
+        product_type:productType, stars_price:price, delivery_text:$('deliveryText').value.trim(),
+        delivery_file_paths:deliveryFilePaths, vip_channel_id:productType === 'vip' ? Number($('vipChannel').value) : null,
+        vip_duration_days:productType === 'vip' ? 30 : null, stock_quantity:stockQuantity
+      };
+      if (editingProduct) body.product_id = Number(editingProduct.id);
+      if (!body.title) return notice('Ürün adı gerekli.', true);
+      if (productType === 'digital' && !body.delivery_text && !deliveryFilePaths.length) return notice('Metin veya dosya teslimatı ekleyin.', true);
+      if (productType === 'vip' && (!Number.isSafeInteger(body.vip_channel_id) || body.vip_channel_id >= 0)) return notice('VIP kanal ID negatif bir Telegram grup/kanal ID’si olmalı.', true);
+      try {
+        await api('/creators/store/products', 'POST', body);
+        editingProduct = null;
+        $('productTitle').value = ''; $('productDescription').value = ''; $('deliveryText').value = ''; $('deliveryFile').value = ''; $('productPrice').value = ''; $('vipChannel').value = ''; $('stockQuantity').value = '';
+        $('createProduct').textContent = 'Ürünü kaydet';
+        notice('Ürün kaydedildi.');
+        await loadDashboard();
+      } catch (error) { notice(error.message, true); }
+    }
+    async function refundOrder(button) {
+      const orderId = button.dataset.refund;
+      if (!confirm(`#${orderId} siparişini Telegram Stars üzerinden iade etmek ve ilgili VIP erişimini geri almak istiyor musunuz?`)) return;
+      button.disabled = true;
+      try {
+        await api(`/creators/store/orders/${encodeURIComponent(orderId)}/refund`, 'POST', {account_id:accountId(), reason:'seller_request'});
+        notice('İade tamamlandı.');
+        await loadDashboard();
+      } catch (error) { button.disabled = false; notice(error.message, true); }
+    }
+    $('productType').addEventListener('change', () => {
+      const vip = $('productType').value === 'vip';
+      $('vipFields').classList.toggle('hidden', !vip);
+      $('digitalFields').classList.toggle('hidden', vip);
+      if (editingProduct && !loadingProduct) {
+        editingProduct = null;
+        $('createProduct').textContent = 'Ürünü kaydet';
+      }
+    });
+    $('saveStore').addEventListener('click', saveStore);
+    $('createProduct').addEventListener('click', createProduct);
+    $('refreshOrders').addEventListener('click', loadDashboard);
+    $('copyLink').addEventListener('click', async () => {
+      const link = $('storeUrl').textContent.replace('Mağaza bağlantısı: ','');
+      try { await navigator.clipboard.writeText(link); notice('Mağaza bağlantısı kopyalandı.'); }
+      catch (_) { notice(link); }
+    });
+    if (!token) notice('Önce ana MiniApp içinde oturum açın.', true);
+    else loadAccounts().catch(error => notice(error.message, true));
+  </script>
+</body>
+</html>

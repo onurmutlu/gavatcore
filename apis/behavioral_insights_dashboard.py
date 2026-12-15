@@ -44,7 +44,7 @@ try:
     import os
     sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     
-    from optimized_performance_functions import (
+    from scripts.performance.optimized_performance_functions import (
         OptimizedJSONHandler,
         OptimizedHasher,
         OptimizedBehavioralAnalyzer,
@@ -690,4 +690,4 @@ if __name__ == "__main__":
         host="0.0.0.0",
         port=5056,
         log_level="info"
-    ) 
+    )

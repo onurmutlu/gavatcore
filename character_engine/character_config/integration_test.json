@@ -1,0 +1,13 @@
+{
+  "name": "Integration Test",
+  "username": "integration_test",
+  "system_prompt": "Test character for integration",
+  "reply_mode": "hybrid",
+  "tone": "flirty",
+  "cooldown_seconds": 45,
+  "trust_index": 0.7,
+  "fallback_strategy": "template_or_gpt",
+  "template_replies": [],
+  "personality_traits": {},
+  "gpt_settings": {}
+}

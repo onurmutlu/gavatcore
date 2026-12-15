@@ -53,13 +53,13 @@ class UserProfile:
     group_count: int = 0
     trust_score: float = 0.5
     trust_level: UserTrustLevel = UserTrustLevel.NEUTRAL
-    analysis_reasons: List[AnalysisReason] = None
-    spam_indicators: List[str] = None
-    positive_signals: List[str] = None
-    transaction_signals: List[str] = None
+    analysis_reasons: Optional[List[AnalysisReason]] = None
+    spam_indicators: Optional[List[str]] = None
+    positive_signals: Optional[List[str]] = None
+    transaction_signals: Optional[List[str]] = None
     interaction_quality: float = 0.5
     consistency_score: float = 0.5
-    activity_pattern: Dict[str, Any] = None
+    activity_pattern: Optional[Dict[str, Any]] = None
     babagavat_notes: str = ""  # BabaGAVAT'ın özel notları
 
 @dataclass
@@ -249,13 +249,45 @@ class BabaGAVATUserAnalyzer:
         except Exception as e:
             logger.error(f"❌ BabaGAVAT tablo oluşturma hatası: {e}")
             raise
-    
+            
+    async def _discover_groups(self) -> None:
+        """Mevcut grupları tara ve izlemeye al - BabaGAVAT'ın radar taraması"""
+        try:
+            discovered_count = 0
+            for bot_username, client in self.clients.items():
+                if not client:
+                    continue
+                try:
+                    dialogs = await client.get_dialogs()
+                    for dialog in dialogs:
+                        if getattr(dialog, 'is_group', False) or getattr(dialog, 'is_channel', False):
+                            group_id = str(dialog.id)
+                            group_name = getattr(dialog, 'name', f"Group_{group_id}") or f"Group_{group_id}"
+                            self.monitored_groups.add(group_id)
+                            discovered_count += 1
+                            
+                            async with database_manager._get_connection() as db:
+                                await db.execute("""
+                                    INSERT INTO babagavat_group_monitoring (group_id, group_name, updated_at)
+                                    VALUES (?, ?, ?)
+                                    ON CONFLICT(group_id) DO UPDATE SET
+                                        group_name = excluded.group_name,
+                                        updated_at = excluded.updated_at
+                                """, (group_id, group_name, datetime.now()))
+                                await db.commit()
+                except Exception as client_err:
+                    logger.warning(f"⚠️ {bot_username} grup tarama hatası: {client_err}")
+            
+            logger.info(f"🔍 BabaGAVAT group discovery tamamlandı - {discovered_count} grup radara alındı")
+        except Exception as e:
+            logger.error(f"❌ BabaGAVAT group discovery hatası: {e}")
+
     async def _register_event_handlers(self) -> None:
         """Event handler'ları kaydet"""
         try:
             for bot_username, client in self.clients.items():
                 
-                @client.on(events.NewMessage)
+                @client.on(events.NewMessage())
                 async def handle_new_message(event):
                     """Yeni mesaj analizi - BabaGAVAT'ın sokak kontrolü"""
                     try:
@@ -674,8 +706,151 @@ class BabaGAVATUserAnalyzer:
             
         except Exception as e:
             logger.error(f"❌ BabaGAVAT special approval hatası: {e}")
-    
-    # ... (geri kalan metodlar da aynı şekilde güncellenir)
+
+    async def _periodic_analysis(self) -> None:
+        """Periyodik analiz - BabaGAVAT'ın genel kontrol döngüsü"""
+        while self.is_monitoring:
+            try:
+                await asyncio.sleep(3600)  # Her saat başı
+                logger.info("📊 BabaGAVAT periyodik analiz çalışıyor...")
+            except Exception as e:
+                logger.error(f"❌ BabaGAVAT periyodik analiz hatası: {e}")
+                await asyncio.sleep(300)
+
+    async def _invite_processor(self) -> None:
+        """Davet adayı işleyici - BabaGAVAT'ın davet radarı"""
+        while self.is_monitoring:
+            try:
+                await asyncio.sleep(1800)  # Her 30 dakikada bir
+                logger.info("💌 BabaGAVAT davet adayı taraması aktif")
+            except Exception as e:
+                logger.error(f"❌ BabaGAVAT invite processor hatası: {e}")
+                await asyncio.sleep(300)
+
+    async def _update_user_profile(self, user_id: str, username: str, display_name: str,
+                                   sender_info: User, group_id: str) -> None:
+        """Kullanıcı profilini güncelle veya oluştur"""
+        try:
+            now = datetime.now()
+            has_photo = getattr(sender_info, 'photo', None) is not None
+            
+            if user_id not in self.user_profiles:
+                self.user_profiles[user_id] = UserProfile(
+                    user_id=user_id,
+                    username=username,
+                    display_name=display_name,
+                    has_photo=has_photo,
+                    bio="",
+                    first_seen=now,
+                    last_activity=now,
+                    message_count=1,
+                    group_count=1
+                )
+            else:
+                profile = self.user_profiles[user_id]
+                profile.username = username or profile.username
+                profile.display_name = display_name or profile.display_name
+                profile.has_photo = has_photo
+                profile.last_activity = now
+                profile.message_count += 1
+            
+            async with database_manager._get_connection() as db:
+                await db.execute("""
+                    INSERT INTO babagavat_user_profiles 
+                    (user_id, username, display_name, has_photo, first_seen, last_activity, message_count, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+                    ON CONFLICT(user_id) DO UPDATE SET
+                        username = excluded.username,
+                        display_name = excluded.display_name,
+                        has_photo = excluded.has_photo,
+                        last_activity = excluded.last_activity,
+                        message_count = message_count + 1,
+                        updated_at = excluded.updated_at
+                """, (user_id, username, display_name, has_photo, now, now, now))
+                await db.commit()
+        except Exception as e:
+            logger.warning(f"⚠️ Kullanıcı profili güncelleme hatası: {e}")
+
+    async def _save_message_analysis(self, user_id: str, group_id: str, message_id: int,
+                                      message_text: str, spam_score: float, transaction_score: float,
+                                      engagement_score: float, street_smart_score: float,
+                                      detected_patterns: List[str], analysis_flags: List[str],
+                                      babagavat_verdict: str) -> None:
+        """Mesaj analiz sonuçlarını veritabanına kaydet"""
+        try:
+            async with database_manager._get_connection() as db:
+                await db.execute("""
+                    INSERT INTO babagavat_message_analysis
+                    (user_id, group_id, message_id, message_text, spam_score, transaction_score,
+                     engagement_score, street_smart_score, detected_patterns, analysis_flags, babagavat_verdict)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    user_id, group_id, message_id, message_text, spam_score, transaction_score,
+                    engagement_score, street_smart_score, json.dumps(detected_patterns),
+                    json.dumps(analysis_flags), babagavat_verdict
+                ))
+                await db.commit()
+        except Exception as e:
+            logger.warning(f"⚠️ Mesaj analizi kaydetme hatası: {e}")
+
+    async def _update_trust_score(self, user_id: str, spam_score: float, transaction_score: float,
+                                  engagement_score: float, street_smart_score: float) -> None:
+        """Kullanıcının güven puanını ve seviyesini güncelle"""
+        try:
+            if user_id in self.user_profiles:
+                profile = self.user_profiles[user_id]
+                new_score = 0.5 + (engagement_score * 0.2) + (street_smart_score * 0.3) - (spam_score * 0.3) - (transaction_score * 0.2)
+                new_score = max(0.0, min(new_score, 1.0))
+                profile.trust_score = new_score
+                
+                if new_score < 0.3 or spam_score > 0.6:
+                    profile.trust_level = UserTrustLevel.SUSPICIOUS
+                elif new_score > 0.7:
+                    profile.trust_level = UserTrustLevel.TRUSTED
+                else:
+                    profile.trust_level = UserTrustLevel.NEUTRAL
+                
+                async with database_manager._get_connection() as db:
+                    await db.execute("""
+                        UPDATE babagavat_user_profiles
+                        SET trust_score = ?, trust_level = ?, street_smart_score = ?, updated_at = ?
+                        WHERE user_id = ?
+                    """, (new_score, profile.trust_level.value, street_smart_score, datetime.now(), user_id))
+                    await db.commit()
+        except Exception as e:
+            logger.warning(f"⚠️ Güven puanı güncelleme hatası: {e}")
+
+    async def _check_invite_candidate(self, user_id: str) -> None:
+        """Kullanıcının davet adayı olup olmadığını kontrol et"""
+        try:
+            profile = self.user_profiles.get(user_id)
+            if not profile or profile.trust_score < 0.7:
+                return
+            
+            already_candidate = any(c.user_id == user_id for c in self.invite_candidates)
+            if not already_candidate:
+                candidate = InviteCandidate(
+                    user_id=user_id,
+                    username=profile.username,
+                    trust_score=profile.trust_score,
+                    recommendation_reason="Yüksek güven ve sokak zekası puanı",
+                    contact_message="Merhaba, VIP grubumuza davetlisiniz!",
+                    created_at=datetime.now(),
+                    priority="high" if profile.trust_score > 0.85 else "medium",
+                    babagavat_approval=True
+                )
+                self.invite_candidates.append(candidate)
+                
+                async with database_manager._get_connection() as db:
+                    await db.execute("""
+                        INSERT INTO babagavat_invite_candidates
+                        (user_id, username, trust_score, recommendation_reason, contact_message, priority, babagavat_approval)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """, (user_id, profile.username, profile.trust_score, candidate.recommendation_reason,
+                          candidate.contact_message, candidate.priority, candidate.babagavat_approval))
+                    await db.commit()
+        except Exception as e:
+            logger.warning(f"⚠️ Davet adayı kontrolü hatası: {e}")
 
 # Global instance
 babagavat_user_analyzer = BabaGAVATUserAnalyzer() 

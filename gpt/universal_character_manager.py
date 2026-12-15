@@ -59,22 +59,22 @@ class CharacterProfile:
     @property
     def gpt_prompt(self) -> str:
         """Get the character's GPT prompt."""
-        return self.persona.get('gpt_prompt', '')
+        return str(self.persona.get('gpt_prompt') or '')
     
     @property
     def style(self) -> str:
         """Get the character's style."""
-        return self.persona.get('style', '')
+        return str(self.persona.get('style') or '')
     
     @property
     def role(self) -> str:
         """Get the character's role."""
-        return self.persona.get('role', '')
+        return str(self.persona.get('role') or '')
     
     @property
     def age(self) -> str:
         """Get the character's age."""
-        return self.persona.get('age', '')
+        return str(self.persona.get('age') or '')
 
 @dataclass
 class ConversationContext:
@@ -96,7 +96,7 @@ class UniversalCharacterManager:
     Provides unified interface for character-based GPT responses.
     """
     
-    def __init__(self, personas_dir: str = "data/personas"):
+    def __init__(self, personas_dir: str = "data/personas") -> None:
         self.personas_dir = Path(personas_dir)
         self.characters: Dict[str, CharacterProfile] = {}
         self.system_prompt_manager = SystemPromptManager()
@@ -126,8 +126,9 @@ class UniversalCharacterManager:
             json_files = list(self.personas_dir.glob("*.json"))
             
             for json_file in json_files:
-                # Skip banned or test files
-                if 'banned' in json_file.name or json_file.name.startswith('test_'):
+                # Skip only explicitly disabled persona files. Test-prefixed
+                # personas are valid in isolated test directories.
+                if "banned" in json_file.name:
                     continue
                 
                 try:
@@ -181,7 +182,12 @@ class UniversalCharacterManager:
     
     def get_character(self, character_id: str) -> Optional[CharacterProfile]:
         """Get character profile by ID."""
-        return self.characters.get(character_id)
+        aliases = {
+            "gawatbaba": "babagavat",
+            "gawat_baba": "babagavat",
+            "baba_gavat": "babagavat",
+        }
+        return self.characters.get(aliases.get(character_id, character_id))
     
     def list_characters(self) -> List[str]:
         """Get list of all available character IDs."""
@@ -406,7 +412,7 @@ async def get_character_response(
     message: str,
     user_id: str,
     username: str = "",
-    **kwargs
+    **kwargs: Any
 ) -> Tuple[str, Dict[str, Any]]:
     """Convenience function for getting character response."""
     context = ConversationContext(
@@ -427,4 +433,4 @@ def list_available_characters() -> List[str]:
 
 def get_character_info(character_id: str) -> Dict[str, Any]:
     """Convenience function to get character info."""
-    return character_manager.get_character_stats(character_id) 
+    return character_manager.get_character_stats(character_id)

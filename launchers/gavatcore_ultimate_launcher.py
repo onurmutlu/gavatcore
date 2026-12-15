@@ -85,8 +85,8 @@ class GavatCoreUltimateLauncher:
             "lara": BotConfig(
                 name="lara",
                 persona_file="data/personas/yayincilara.json",
-                expected_phone="+905382617727",
-                display_name="Lara - Flörtöz Yayıncı"
+                expected_phone="+15157448533",
+                display_name="Yayıncı Lara (@yayincilaraniz)"
             ),
             "babagavat": BotConfig(
                 name="babagavat", 

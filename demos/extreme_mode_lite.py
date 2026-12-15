@@ -60,11 +60,15 @@ class ExtremeLiteBot:
         self.db_path = "extreme_mode.db"
         self.ai_client = AsyncOpenAI(api_key=os.getenv("OPENAI_API_KEY"))
         self.cache = TTLCache(maxsize=100, ttl=3600)
-        self.client = None
+        self.client: Optional[TelegramClient] = None
         self.is_limited = False
         
     async def check_spam_status(self):
         """SpamBot ile ban durumunu kontrol et"""
+        if self.client is None:
+            logger.warning("Telegram client is not initialized")
+            return True
+            
         try:
             spambot = await self.client.get_entity("@SpamBot")
             await self.client.send_message(spambot, "/start")

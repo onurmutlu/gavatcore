@@ -10,10 +10,10 @@ print("🤖 GawatBaba - Sistem Admin Starting...")
 
 # Load persona
 try:
-    with open("data/personas/gawatbaba.json", 'r', encoding='utf-8') as f:
+    with open("data/personas/babagavat.json", 'r', encoding='utf-8') as f:
         persona = json.load(f)
     
-    phone = persona.get('phone', '+447832134241')
+    phone = persona.get('phone', '+905341270212')
     # Use bot name for session file
     session_path = "sessions/gawatbaba.session"
     

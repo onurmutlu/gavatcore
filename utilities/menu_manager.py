@@ -4,20 +4,22 @@
 import json
 import random
 from pathlib import Path
-from typing import Optional, Dict, List
+from typing import Optional, Dict, List, Any, cast
 from utilities.log_utils import log_event
 
 class ShowMenuManager:
     def __init__(self):
         self.menu_file = Path("data/show_menus.json")
-        self.menus = self._load_menus()
+        self.menus: Dict[str, Any] = self._load_menus()
     
-    def _load_menus(self) -> Dict:
+    def _load_menus(self) -> Dict[str, Any]:
         """Show menülerini dosyadan yükler."""
         try:
             if self.menu_file.exists():
                 with open(self.menu_file, "r", encoding="utf-8") as f:
-                    return json.load(f)
+                    data = json.load(f)
+                    if isinstance(data, dict):
+                        return cast(Dict[str, Any], data)
             return {}
         except Exception as e:
             log_event("menu_manager", f"❌ Menü dosyası yükleme hatası: {e}")
@@ -37,11 +39,17 @@ class ShowMenuManager:
         # Bot username'ini normalize et
         bot_key = bot_username.lower().replace("@", "").replace("bot_", "")
         
-        # Username mapping
         username_mapping = {
             "yayincilara": "lara",
+            "yayincilaraniz": "lara",
             "geishaniz": "geisha", 
-            "gavatbaba": "gavat"
+            "geishanizx": "geisha",
+            "xxxgeisha": "geisha",
+            "gavatbaba": "gavat",
+            "babagavat": "gavat",
+            "baba_gavat": "gavat",
+            "gawatbaba": "gavat",
+            "gawat_baba": "gavat",
         }
         
         # Mapping'i kontrol et
@@ -51,17 +59,23 @@ class ShowMenuManager:
         if compact:
             # Kısa versiyonları kontrol et
             compact_key = f"{bot_key}_compact"
-            if "compact_versions" in self.menus:
-                return self.menus["compact_versions"].get(compact_key)
+            compact_versions = self.menus.get("compact_versions")
+            if isinstance(compact_versions, dict):
+                content = compact_versions.get(compact_key)
+                if isinstance(content, str):
+                    return content
         else:
             # Tam versiyonları kontrol et
             menu_key = f"{bot_key}_show_menu"
-            if menu_key in self.menus:
-                return self.menus[menu_key].get("content")
+            menu_data = self.menus.get(menu_key)
+            if isinstance(menu_data, dict):
+                content = menu_data.get("content")
+                if isinstance(content, str):
+                    return content
         
         return None
     
-    def get_random_show_menu(self, exclude_bot: str = None, compact: bool = False) -> Optional[str]:
+    def get_random_show_menu(self, exclude_bot: Optional[str] = None, compact: bool = False) -> Optional[str]:
         """
         Rastgele bir show menüsü getirir.
         
@@ -92,7 +106,7 @@ class ShowMenuManager:
         selected_bot = random.choice(available_bots)
         return self.get_show_menu(selected_bot, compact)
     
-    def update_show_menu(self, bot_username: str, menu_content: str, title: str = None) -> bool:
+    def update_show_menu(self, bot_username: str, menu_content: str, title: Optional[str] = None) -> bool:
         """
         Bot'un show menüsünü günceller.
         
@@ -235,13 +249,13 @@ class ShowMenuManager:
         Returns:
             Bot adı -> menü başlığı mapping'i
         """
-        available = {}
+        available: Dict[str, str] = {}
         
         for key, menu_data in self.menus.items():
             if key.endswith("_show_menu") and isinstance(menu_data, dict):
                 bot_name = key.replace("_show_menu", "")
                 title = menu_data.get("title", f"{bot_name} Show Menüsü")
-                available[bot_name] = title
+                available[bot_name] = str(title)
         
         return available
 

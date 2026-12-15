@@ -2,6 +2,8 @@ import asyncio
 import copy
 import importlib.util
 import json
+import os
+import sqlite3
 from pathlib import Path
 import tempfile
 import time
@@ -13,8 +15,30 @@ campaign = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(campaign)
 
 
+def test_dedicated_pause_gate():
+    with tempfile.TemporaryDirectory() as directory:
+        database = Path(directory) / "bots.db"
+        with sqlite3.connect(database) as connection:
+            connection.execute("CREATE TABLE tenants (id INTEGER, role TEXT)")
+            connection.execute("CREATE TABLE tenant_bots (tenant_id INTEGER, phone TEXT, is_active INTEGER, automation_paused INTEGER)")
+            connection.execute("INSERT INTO tenants VALUES (1, 'super_admin')")
+            connection.execute("INSERT INTO tenant_bots VALUES (1, '+100', 1, 0)")
+        with patch.object(campaign, "BOT_DB", database), patch.dict(os.environ, {"GAVATCORE_SYSTEM_PHONE": "+100"}):
+            assert campaign.is_dedicated_account_paused() is False
+            with sqlite3.connect(database) as connection:
+                connection.execute("UPDATE tenant_bots SET automation_paused=1")
+            assert campaign.is_dedicated_account_paused() is True
+
+
 class ShopTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        # Legacy tests must not depend on the live marketing campaign setting.
+        growth_patch = patch.object(campaign.GrowthCampaign, "settings", return_value=None)
+        growth_patch.start()
+        self.addCleanup(growth_patch.stop)
+        pause_patch = patch.object(campaign, "is_dedicated_account_paused", return_value=False)
+        pause_patch.start()
+        self.addCleanup(pause_patch.stop)
         self.store = campaign.Store(":memory:")
         self.calls = []
         self.config = campaign.load_config()
@@ -206,16 +230,74 @@ class ShopTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(campaign.asyncio, "sleep", end_cycle):
                 with self.assertRaises(asyncio.CancelledError):
                     await campaign.broadcast(Client(), self.config, self.store)
-        await campaign.broadcast(Client(), self.config, self.store, dry_run=True)
-        self.assertEqual(sent, [])
-        self.store.db.execute("INSERT INTO schedule VALUES(-123,0,0)")
-        await cycle()
-        await cycle()
-        self.assertEqual(sent, ["one"])
-        self.store.db.execute("UPDATE schedule SET next_at=0")
-        self.store.db.execute("DELETE FROM state WHERE key='campaign_next_send'")
-        await cycle()
-        self.assertEqual(sent, ["one", "two"])
+        with tempfile.TemporaryDirectory() as directory:
+            persona = Path(directory) / "persona.json"
+            persona.write_text(json.dumps({"engaging_messages": ["one Kızlar DM", "two Kızlar DM"]}))
+            settings = {"announcements_enabled": True, "group_ids": [-123], "interval_seconds": 3600}
+            with patch.object(campaign, "read_panel_settings", return_value=settings), patch.object(campaign, "PERSONA", persona), patch.object(campaign, "selected_writable_arayis_groups", return_value={-123}):
+                await campaign.broadcast(Client(), self.config, self.store, dry_run=True)
+                self.assertEqual(sent, [])
+                self.store.db.execute("INSERT INTO schedule VALUES(-123,0,0)")
+                await cycle()
+                await cycle()
+                self.assertEqual(len(sent), 1)
+                self.store.db.execute("UPDATE schedule SET next_at=0")
+                self.store.db.execute("DELETE FROM state WHERE key='campaign_next_send'")
+                await cycle()
+                self.assertEqual(set(sent), {"one Kızlar DM", "two Kızlar DM"})
+
+    async def test_manual_broadcast_records_delivery_stats(self):
+        self.config["broadcast"].update(
+            enabled=False,
+            groups=[{"id": -123, "permission_confirmed": True}],
+            messages=["test Kızlar DM"],
+        )
+        sent = []
+
+        class Client:
+            async def get_entity(self, chat):
+                return type("Target", (), {"megagroup": True})()
+
+            async def send_message(self, entity, text):
+                sent.append(text)
+
+        settings = {"announcements_enabled": False, "group_ids": [-123], "interval_seconds": 3600}
+        with patch.object(campaign, "read_panel_settings", return_value=settings), \
+             patch.object(campaign, "selected_writable_arayis_groups", return_value={-123}), \
+             patch.object(campaign.asyncio, "sleep", return_value=None):
+            await campaign.send_manual_broadcast(Client(), self.config, self.store, 12345)
+        self.assertEqual(len(sent), 1)
+        self.assertTrue(sent[0].endswith("Kızlar DM"))
+        stats = self.store.delivery_stats()
+        self.assertEqual((stats["total"], stats["sent"], stats["failed"]), (1, 1, 0))
+
+
+    def test_creator_leads_persistence_and_stage_update(self):
+        # 1. Record lead
+        self.store.record_creator_lead(
+            user_id="998877",
+            username="showgirl_ayse",
+            first_name="Ayşe",
+            signals="show,cam,vip",
+            stage="discovered",
+            notes="Discovered in group"
+        )
+        lead = self.store.get_creator_lead("998877")
+        self.assertIsNotNone(lead)
+        self.assertEqual(lead["username"], "showgirl_ayse")
+        self.assertEqual(lead["stage"], "discovered")
+        self.assertIn("show", lead["signals"])
+
+        # 2. Update stage
+        self.store.update_creator_lead_stage("998877", "pitch_sent", notes="Sent creator pitch")
+        updated = self.store.get_creator_lead("998877")
+        self.assertEqual(updated["stage"], "pitch_sent")
+        self.assertEqual(updated["notes"], "Sent creator pitch")
+
+        # 3. List leads
+        pitch_leads = self.store.list_creator_leads("pitch_sent")
+        self.assertEqual(len(pitch_leads), 1)
+        self.assertEqual(pitch_leads[0]["user_id"], "998877")
 
 
 if __name__ == "__main__":

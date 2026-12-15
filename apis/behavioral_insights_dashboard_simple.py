@@ -61,7 +61,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-def get_db_connection():
+def get_db_connection() -> sqlite3.Connection:
     """Get database connection."""
     try:
         conn = sqlite3.connect('gavatcore_v2.db', timeout=30)
@@ -72,7 +72,7 @@ def get_db_connection():
         raise
 
 @app.get("/", response_class=HTMLResponse)
-async def dashboard_home():
+async def dashboard_home() -> HTMLResponse:
     """Ana dashboard."""
     html = """
     <!DOCTYPE html>
@@ -127,7 +127,7 @@ async def dashboard_home():
     return HTMLResponse(content=html)
 
 @app.get("/api/profile/{user_id}")
-async def get_user_profile(user_id: str):
+async def get_user_profile(user_id: str) -> JSONResponse:
     """Get user behavioral profile."""
     try:
         start_time = time.time()
@@ -212,7 +212,7 @@ async def get_user_profile(user_id: str):
         )
 
 @app.get("/api/users")
-async def get_all_users():
+async def get_all_users() -> JSONResponse:
     """Get all users in database."""
     try:
         conn = get_db_connection()
@@ -249,7 +249,7 @@ async def get_all_users():
         )
 
 @app.get("/api/metrics")
-async def get_system_metrics():
+async def get_system_metrics() -> JSONResponse:
     """Get system metrics."""
     try:
         conn = get_db_connection()
@@ -283,7 +283,7 @@ async def get_system_metrics():
         )
 
 @app.get("/health")
-async def health_check():
+async def health_check() -> Dict[str, str]:
     """Health check."""
     return {
         'status': 'healthy',

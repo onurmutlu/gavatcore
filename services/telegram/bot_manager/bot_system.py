@@ -40,8 +40,14 @@ class MasterBotAutomation:
             "lara": {
                 "persona_file": "data/personas/yayincilara.json",
                 "launcher_script": "lara_bot_launcher.py",
-                "expected_phone": "+905382617727",
-                "display_name": "Lara - Flörtöz Yayıncı"
+                "expected_phone": "+15157448533",
+                "display_name": "Yayıncı Lara (@yayincilaraniz)"
+            },
+            "yayincilaraniz": {
+                "persona_file": "data/personas/yayincilaraniz.json",
+                "launcher_script": "lara_bot_launcher.py",
+                "expected_phone": "+15157448533",
+                "display_name": "Yayıncı Lara (@yayincilaraniz)"
             },
             "babagavat": {
                 "persona_file": "data/personas/babagavat.json", 
@@ -56,10 +62,28 @@ class MasterBotAutomation:
                 "display_name": "BaronBaba - Sokak Lideri"
             },
             "geisha": {
-                "persona_file": "data/personas/xxxgeisha.json",
-                "launcher_script": "geisha_simple_launcher.py",  # Basit launcher oluşturacağız
-                "expected_phone": "+905486306226", 
-                "display_name": "Geisha - Vamp Moderatör"
+                "persona_file": "data/personas/geishanizx.json",
+                "launcher_script": "geisha_simple_launcher.py",
+                "expected_phone": "+19142879542", 
+                "display_name": "Geisha (@geishanizx)"
+            },
+            "geishanizx": {
+                "persona_file": "data/personas/geishanizx.json",
+                "launcher_script": "geisha_simple_launcher.py",
+                "expected_phone": "+19142879542", 
+                "display_name": "Geisha (@geishanizx)"
+            },
+            "baron": {
+                "persona_file": "data/personas/baron.json",
+                "launcher_script": "baron_simple_launcher.py",
+                "expected_phone": "+905325566496",
+                "display_name": "Baron"
+            },
+            "bal": {
+                "persona_file": "data/personas/bal.json",
+                "launcher_script": "launchers/bal_launcher.py",
+                "expected_phone": "+905377723841",
+                "display_name": "Bal"
             }
         }
     

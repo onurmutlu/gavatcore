@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d0e15">
+  <title>Telegram Stars Mağazası</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="./theme.css?v=20261106">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; padding: 18px 16px calc(28px + env(safe-area-inset-bottom)); color: var(--text-main); background: var(--bg-gradient); font-family: var(--font-sans); }
+    main { width: min(680px, 100%); margin: 0 auto; }
+    .hero, .panel, .product, .order { background: var(--surface); border: 1px solid var(--surface-border); border-radius: 18px; padding: 18px; margin-bottom: 14px; }
+    .hero { background: var(--gradient-hero); }
+    h1 { margin: 0 0 8px; font-size: 1.5rem; }
+    h2 { margin: 0 0 12px; font-size: 1.1rem; }
+    p { color: var(--text-muted); line-height: 1.5; margin: 6px 0; }
+    .product { display: flex; flex-direction: column; gap: 8px; }
+    .product-head, .order-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
+    .price { color: var(--accent-gold); font-weight: 750; white-space: nowrap; }
+    .badge { display:inline-block; padding:3px 9px; border-radius:999px; font-size:.72rem; color:var(--text-muted); border:1px solid var(--surface-border); }
+    button, .button { border:0; border-radius:12px; padding:12px 16px; background:var(--primary-gradient); color:#fff; font:inherit; font-weight:700; cursor:pointer; text-decoration:none; text-align:center; }
+    button:disabled { opacity:.55; cursor:wait; }
+    .secondary { background:transparent; border:1px solid var(--surface-border); color:var(--text-main); }
+    .stack { display:grid; gap:10px; }
+    .muted { font-size:.82rem; color:var(--text-muted); }
+    .error { color:#ff7189; }
+    .success { color:#4adea6; }
+    #orders { display:grid; gap:10px; }
+    [hidden] { display:none !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="hero">
+      <div class="badge">Telegram Stars · XTR</div>
+      <h1 id="storeTitle">Mağaza yükleniyor…</h1>
+      <p id="storeDescription">Ürünleri Telegram içinden güvenli biçimde görüntüleyin ve satın alın.</p>
+    </header>
+    <section class="panel">
+      <h2>Ürünler</h2>
+      <div id="products" class="stack" aria-live="polite"><p>Mağaza yükleniyor…</p></div>
+    </section>
+    <section class="panel" id="sellerInfo" hidden>
+      <h2>Satıcı bilgileri ve koşullar</h2>
+      <p id="supportContact"></p>
+      <p id="refundPolicy" style="white-space:pre-wrap"></p>
+    </section>
+    <section id="orderPanel" class="panel" hidden>
+      <h2>Sipariş durumu</h2>
+      <div id="orders"></div>
+      <button id="refreshOrders" class="secondary" type="button">Durumu yenile</button>
+    </section>
+    <p class="muted">Ödeme yalnızca Telegram’ın resmi Stars ekranında tamamlanır. Dijital teslimat ve üyelik süresi ürün açıklamasında belirtilir. Yenileme tek seferliktir; otomatik tahsilat yapılmaz.</p>
+    <p id="notice" role="status" aria-live="polite"></p>
+  </main>
+  <script>
+    const telegram = window.Telegram?.WebApp;
+    telegram?.ready();
+    telegram?.expand();
+    const api = '/api';
+    const storeSlug = new URLSearchParams(location.search).get('store');
+    let orderAccess = {};
+    try { orderAccess = JSON.parse(sessionStorage.getItem('gavatcore_shop_orders') || '{}') || {}; }
+    catch (_) { sessionStorage.removeItem('gavatcore_shop_orders'); }
+    const productsEl = document.getElementById('products');
+    const noticeEl = document.getElementById('notice');
+    const orderStatusLabels = {pending:'Ödeme bekleniyor',paid:'Ödeme alındı · teslimat bekliyor',delivering:'Teslimat sürüyor',delivered:'Teslim edildi',delivery_failed:'Ödeme alındı · destek gerekiyor',refund_processing:'İade sürüyor',refund_failed:'İade tamamlanamadı · satıcı desteğine başvurun',refunded:'İade edildi',expired:'Süresi doldu'};
+    const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+    const showNotice = (message, error = false) => {
+      noticeEl.textContent = message;
+      noticeEl.className = error ? 'error' : 'success';
+    };
+    async function request(path, method = 'GET', body, accessToken) {
+      const response = await fetch(api + path, {
+        method,
+        headers: {
+          ...(body ? {'Content-Type':'application/json'} : {}),
+          ...(accessToken ? {'X-Order-Access-Token': accessToken} : {})
+        },
+        body: body ? JSON.stringify(body) : undefined
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || data.message || 'İstek tamamlanamadı.');
+      return data;
+    }
+    function renderProducts(products) {
+      if (!products.length) {
+        productsEl.innerHTML = '<p>Bu mağazada şu anda satışta ürün yok.</p>';
+        return;
+      }
+      productsEl.innerHTML = products.map(product => {
+        const isVip = product.product_type === 'vip';
+        const duration = Number(product.vip_duration_days || 30);
+        const stock = product.stock_quantity == null ? null : Number(product.stock_quantity);
+        return `<article class="product">
+          <div class="product-head"><div><span class="badge">${isVip ? `VIP üyelik · ${duration} gün` : 'Dijital ürün'}</span><h2 style="margin-top:8px">${escapeHtml(product.title)}</h2></div><strong class="price">${Number(product.stars_price)} ⭐</strong></div>
+          <p>${escapeHtml(product.description || '')}</p>
+          ${stock == null ? '' : `<p class="muted">Kalan stok: ${stock}</p>`}
+          ${isVip ? '<p class="muted">Tek seferlik ödeme. Otomatik yenileme yok; süre dolmadan yeni bir yenileme ödemesi yapmanız gerekir.</p>' : ''}
+          <button type="button" data-buy="${Number(product.product_id)}" ${stock === 0 ? 'disabled' : ''}>${stock === 0 ? 'Stokta yok' : 'Telegram Stars ile satın al'}</button>
+        </article>`;
+      }).join('');
+      productsEl.querySelectorAll('[data-buy]').forEach(button => button.addEventListener('click', () => buyProduct(button, Number(button.dataset.buy))));
+    }
+    async function buyProduct(button, productId) {
+      if (!telegram?.initData) {
+        showNotice('Satın alma işlemini Telegram içindeki Mini App üzerinden açın.', true);
+        return;
+      }
+      button.disabled = true;
+      try {
+        const result = await request(`/shop/${encodeURIComponent(storeSlug)}/products/${productId}/invoice`, 'POST', {
+          init_data: telegram.initData
+        });
+        orderAccess[String(result.order_id)] = result.access_token;
+        sessionStorage.setItem('gavatcore_shop_orders', JSON.stringify(orderAccess));
+        showOrder(result.order_id, result.access_token);
+        if (typeof telegram.openInvoice === 'function') {
+          telegram.openInvoice(result.invoice_link, status => {
+            if (status === 'paid') {
+              showNotice('Ödeme alındı. Sipariş ve teslimat durumu yenileniyor.');
+              pollOrder(result.order_id, result.access_token);
+            } else if (status === 'cancelled') {
+              showNotice('Ödeme tamamlanmadı. Sipariş beklemede; daha sonra tekrar deneyebilirsiniz.', true);
+            } else if (status === 'failed') {
+              showNotice('Telegram ödemeyi tamamlayamadı. Lütfen yeniden deneyin.', true);
+            }
+          });
+        } else {
+          location.assign(result.invoice_link);
+        }
+      } catch (error) {
+        showNotice(error.message, true);
+      } finally {
+        button.disabled = false;
+      }
+    }
+    function showOrder(orderId, accessToken) {
+      document.getElementById('orderPanel').hidden = false;
+      const articleId = `order-${String(orderId).replace(/[^a-zA-Z0-9_-]/g, '')}`;
+      document.getElementById('orders').innerHTML = `<article class="order" id="${articleId}"><div class="order-head"><strong>Sipariş #${escapeHtml(orderId)}</strong><span class="badge">Kontrol ediliyor</span></div><p class="muted">Ödeme ve teslimat durumu yükleniyor.</p></article>`;
+      refreshOrder(orderId, accessToken);
+    }
+    async function loadBuyerHistory() {
+      if (!telegram?.initData) return;
+      try {
+        const result = await request('/shop/orders/history', 'POST', {init_data:telegram.initData});
+        const orders = result.orders || [];
+        if (!orders.length) return;
+        document.getElementById('orderPanel').hidden = false;
+        document.getElementById('orders').innerHTML = orders.map(order => {
+          const id = String(order.order_id);
+          const articleId = `order-${id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+          return `<article class="order" id="${articleId}"><div class="order-head"><strong>Sipariş #${escapeHtml(id)}</strong><span class="badge">${escapeHtml(orderStatusLabels[order.status] || order.status)}</span></div><p>${escapeHtml(order.product || '')} · ${Number(order.stars_amount)} ⭐</p><p class="muted">${escapeHtml(order.membership_expires_at ? `Üyelik bitişi: ${order.membership_expires_at}` : order.paid_at || order.created_at || '')}</p>${order.invite_link ? `<p><a class="button" href="${escapeHtml(order.invite_link)}" target="_blank" rel="noopener">VIP kanalına katıl</a></p>` : ''}</article>`;
+        }).join('');
+      } catch (error) {
+        showNotice(error.message, true);
+      }
+    }
+    async function refreshOrder(orderId, accessToken) {
+      try {
+        const order = await request(`/shop/orders/${encodeURIComponent(orderId)}`, 'GET', undefined, accessToken);
+        const articleId = `order-${String(orderId).replace(/[^a-zA-Z0-9_-]/g, '')}`;
+        const article = document.getElementById(articleId);
+        if (!article) return null;
+        article.innerHTML = `<div class="order-head"><strong>Sipariş #${escapeHtml(orderId)}</strong><span class="badge">${escapeHtml(orderStatusLabels[order.status] || order.status)}</span></div><p>${escapeHtml(order.product || '')} · ${Number(order.stars_amount)} ⭐</p><p class="muted">${escapeHtml(order.membership_expires_at ? `Üyelik bitişi: ${order.membership_expires_at}` : order.paid_at || order.created_at || '')}</p>${order.invite_link ? `<p><a class="button" href="${escapeHtml(order.invite_link)}" target="_blank" rel="noopener">VIP kanalına katıl</a></p>` : ''}${order.status === 'delivery_failed' ? '<p class="error">Ödeme kaydedildi. Satıcı desteğine sipariş numaranızla başvurun.</p>' : ''}`;
+        return order;
+      } catch (error) {
+        showNotice(error.message, true);
+        return null;
+      }
+    }
+    async function pollOrder(orderId, accessToken) {
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const order = await refreshOrder(orderId, accessToken);
+        if (!order) return;
+        if (['delivered','delivery_failed','refunded','expired'].includes(order.status)) return;
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+      showNotice('Ödeme Telegram’da tamamlandı; son durum birazdan güncellenecek.');
+    }
+    async function loadStore() {
+      if (!storeSlug) {
+        productsEl.innerHTML = '<p class="error">Mağaza bağlantısı eksik. Mağaza sahibinden doğru bağlantıyı isteyin.</p>';
+        return;
+      }
+      try {
+        const store = await request(`/shop/${encodeURIComponent(storeSlug)}`);
+        const storeInfo = store.store || {};
+        document.title = `${storeInfo.display_name} · Telegram Stars Mağazası`;
+        document.getElementById('storeTitle').textContent = storeInfo.display_name || 'Telegram Stars Mağazası';
+        document.getElementById('storeDescription').textContent = storeInfo.description || 'Dijital ürünler ve VIP üyelikler.';
+        renderProducts(store.products || []);
+        if (storeInfo.support_contact || storeInfo.refund_policy || storeInfo.terms_policy) {
+          document.getElementById('sellerInfo').hidden = false;
+          document.getElementById('supportContact').textContent = storeInfo.support_contact ? `Destek: ${storeInfo.support_contact}` : '';
+          document.getElementById('refundPolicy').textContent = [storeInfo.refund_policy, storeInfo.terms_policy].filter(Boolean).join('\n\n');
+        }
+        const knownOrders = Object.entries(orderAccess);
+        await loadBuyerHistory();
+        if (knownOrders.length) {
+          if (document.getElementById('orders').innerHTML.trim() === '') {
+            document.getElementById('orderPanel').hidden = false;
+            document.getElementById('orders').innerHTML = knownOrders.map(([id]) => `<article class="order" id="order-${String(id).replace(/[^a-zA-Z0-9_-]/g, '')}">Sipariş #${escapeHtml(id)} yükleniyor…</article>`).join('');
+          }
+          await Promise.all(knownOrders.map(([id, token]) => refreshOrder(id, token)));
+        }
+      } catch (error) {
+        productsEl.innerHTML = `<p class="error">${escapeHtml(error.message)}</p>`;
+      }
+    }
+    document.getElementById('refreshOrders').addEventListener('click', () => {
+      loadBuyerHistory();
+      Object.entries(orderAccess).forEach(([id, token]) => refreshOrder(id, token));
+    });
+    loadStore();
+  </script>
+</body>
+</html>

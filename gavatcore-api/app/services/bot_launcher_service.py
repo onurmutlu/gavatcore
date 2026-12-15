@@ -7,10 +7,11 @@ Automatic userbot instance creation and management
 """
 
 import os
+import sys
+import signal
 import json
 import asyncio
-import sys
-from uuid import uuid4
+import subprocess
 from pathlib import Path
 from datetime import datetime
 from typing import Dict, Any, Optional, List
@@ -22,28 +23,35 @@ from app.core.exceptions import BotInstanceError, ValidationError
 from app.models.user import User
 from app.models.subscription import Subscription
 from app.models.bot_instance import BotInstance
-from app.database.connection import async_session_factory
-from app.services.process_supervisor import supervisor
 import structlog
 
 logger = structlog.get_logger("gavatcore.bot_launcher")
+ROOT = Path(__file__).resolve().parents[3]
+_running_processes: Dict[int, Any] = {}
 
 
 class BotLauncherService:
     """Service for launching and managing bot instances"""
     
-    def __init__(self):
-        self.session_storage_path = Path(settings.SESSION_STORAGE_PATH).resolve()
-        self.session_storage_path.mkdir(parents=True, exist_ok=True)
+    def __init__(self) -> None:
+        self.session_storage_path = Path(settings.SESSION_STORAGE_PATH)
+        self.session_storage_path.mkdir(exist_ok=True)
         
         # Bot personality configurations
         self.personalities = {
+            "baron": {
+                "display_name": "Baron",
+                "reply_mode": "hybrid",
+                "description": "Elit, karizmatik ve otoriter iş insanı persona",
+                "default_triggers": ["baron", "merhaba", "selam", "iş", "proje", "teklif"],
+                "persona_file": "baron.json"
+            },
             "gawatbaba": {
                 "display_name": "GawatBaba",
                 "reply_mode": "manual",
-                "description": "Sistem yöneticisi, coin kontrol",
-                "default_triggers": ["merhaba", "selam", "coin"],
-                "persona_file": "gawatbaba.json"
+                "description": "Sokak zekâlı, karizmatik ve flörtöz gece rehberi",
+                "default_triggers": ["merhaba", "selam", "gece", "eğlence", "flört"],
+                "persona_file": "babagavat.json"
             },
             "yayincilara": {
                 "display_name": "Yayıncı Lara", 
@@ -65,8 +73,10 @@ class BotLauncherService:
         self,
         user: User,
         subscription: Subscription,
-        personality: str = "yayincilara",
+        personality: str = "baron",
         phone_number: Optional[str] = None,
+        custom_name: Optional[str] = None,
+        reply_mode: Optional[str] = None,
         db: Optional[AsyncSession] = None
     ) -> BotInstance:
         """Create a new bot instance for user"""
@@ -84,7 +94,13 @@ class BotLauncherService:
                 )
             
             # Generate unique bot name
-            bot_name = f"{personality}_{user.id}_{uuid4().hex[:12]}"  # type: ignore
+            if custom_name and custom_name.strip():
+                bot_name = custom_name.strip()
+            else:
+                display = self.personalities[personality]["display_name"]
+                bot_name = f"{display}_{int(datetime.utcnow().timestamp())}"
+            
+            mode = reply_mode if reply_mode in ["manual", "manualplus", "hybrid", "gpt"] else self.personalities[personality]["reply_mode"]
             
             # Create session file path
             session_file = self.session_storage_path / f"{bot_name}.session"
@@ -93,12 +109,14 @@ class BotLauncherService:
             bot_instance = BotInstance(
                 user_id=user.id,  # type: ignore
                 bot_name=bot_name,
-                bot_username=f"@{bot_name}",
+                bot_username=f"@{bot_name.lower().replace(' ', '_')}",
                 personality=personality,
-                reply_mode=self.personalities[personality]["reply_mode"],
+                reply_mode=mode,
                 phone_number=phone_number,
                 session_file_path=str(session_file),
-                session_status="creating",
+                session_status="offline",
+                is_active=False,
+                is_online=False,
                 config=json.dumps({
                     "personality": self.personalities[personality],
                     "max_coins": subscription.max_coins,  # type: ignore
@@ -116,93 +134,111 @@ class BotLauncherService:
                 await db.refresh(bot_instance)
             
             logger.info(f"Bot instance created: {bot_name} for user {user.username}")
-            
-            # Start bot instance in background
-            if db:
-                await self._start_bot_process(bot_instance, db)
-            
             return bot_instance
             
         except Exception as e:
             logger.error(f"Failed to create bot instance: {e}")
             raise BotInstanceError(f"Bot creation failed: {e}")
     
-    async def _record_exit(self, bot_id: int, code: int):
-        # A fresh session belongs to this monitor, never to an HTTP request.
-        async with async_session_factory() as db:
-            bot = await db.get(BotInstance, bot_id)
-            if bot:
-                bot.stop_bot()
-                if code:
-                    bot.log_error(f"Bot process exited with code {code}")
-                await db.commit()
-
-    async def shutdown(self):
-        await supervisor.close(lambda bot_id: self._record_exit(bot_id, 0))
-
-    async def _start_bot_process(self, bot_instance: BotInstance, db: Optional[AsyncSession]):
-        """Return after readiness, not after the bot's lifetime."""
-        if db is None or bot_instance.id is None:
-            raise BotInstanceError("A persisted bot and database session are required")
-        bot_id = bot_instance.id
-        if bot_instance.is_active and bot_id not in supervisor.children:
-            raise BotInstanceError("Active bot has no locally owned process; reconcile before starting")
-        root = Path(__file__).resolve().parents[3]
-        config_file = await self._create_bot_config(bot_instance)
-        command = [sys.executable, str(root / "userbot_session.py"), "--config", str(config_file)]
-        env = os.environ.copy()
-        env.update({
-            "TELEGRAM_API_ID": str(settings.TELEGRAM_API_ID),
-            "TELEGRAM_API_HASH": settings.TELEGRAM_API_HASH,
-            "OPENAI_API_KEY": settings.OPENAI_API_KEY,
-            "OPENAI_MODEL": settings.OPENAI_MODEL,
-        })
-
-        async def started():
-            bot_instance.start_bot()
-            bot_instance.is_online = True
-            await db.commit()
-
+    async def _start_bot_process(self, bot_instance: BotInstance, db: Optional[AsyncSession]) -> None:
+        """Start the actual bot process asynchronously and track it"""
         try:
-            await supervisor.start(
-                bot_id, command, cwd=str(root), env=env,
-                on_started=started,
-                on_exit=lambda code: self._record_exit(bot_id, code),
-            )
-        except BaseException as exc:
-            await db.rollback()
-            bot = await db.get(BotInstance, bot_id)
-            if bot:
-                bot.stop_bot()
-                bot.log_error("Bot startup failed; check authorization and runtime configuration")
-                await db.commit()
-            if isinstance(exc, asyncio.CancelledError):
-                raise
-            raise BotInstanceError("Bot failed to become ready") from exc
+            logger.info(f"Starting bot process: {bot_instance.bot_name} (ID: {bot_instance.id})")
+            
+            # Check if already running
+            existing_proc = _running_processes.get(bot_instance.id)
+            if existing_proc and existing_proc.poll() is None:
+                logger.info(f"Bot {bot_instance.bot_name} is already running (PID: {existing_proc.pid})")
+                if db:
+                    bot_instance.session_status = "active"
+                    bot_instance.is_active = True
+                    bot_instance.is_online = True
+                    await db.commit()
+                return
 
+            # Determine python executable
+            venv_python = ROOT / ".venv" / "bin" / "python"
+            python_bin = str(venv_python) if venv_python.exists() else sys.executable
+
+            # Create bot configuration file
+            config_file = await self._create_bot_config(bot_instance)
+
+            # Determine launch command
+            if bot_instance.personality == "baron" or "baron" in (bot_instance.bot_name or "").lower():
+                baron_script = ROOT / "launchers" / "baron_bot_launcher.py"
+                launch_command = [python_bin, str(baron_script), "start"]
+            else:
+                runner_script = ROOT / "scripts" / "development" / "run_single_bot.py"
+                launch_command = [
+                    python_bin,
+                    str(runner_script),
+                    "--bot-id", str(bot_instance.id),
+                    "--name", str(bot_instance.bot_name),
+                    "--personality", str(bot_instance.personality or "gawatbaba"),
+                    "--mode", str(bot_instance.reply_mode or "hybrid"),
+                    "--session", str(bot_instance.session_file_path or ""),
+                    "--config", str(config_file),
+                ]
+
+            # Setup log file
+            log_dir = ROOT / "logs"
+            log_dir.mkdir(exist_ok=True)
+            log_path = log_dir / f"bot_{bot_instance.id}_{bot_instance.personality}.log"
+            log_fp = open(log_path, "a", encoding="utf-8")
+
+            # Spawn process non-blocking
+            proc = subprocess.Popen(
+                launch_command,
+                stdout=log_fp,
+                stderr=subprocess.STDOUT,
+                cwd=str(ROOT),
+                start_new_session=True,
+            )
+            _running_processes[bot_instance.id] = proc
+
+            # Update bot status in DB
+            if db:
+                bot_instance.session_status = "active"
+                bot_instance.start_bot()
+                bot_instance.is_active = True
+                bot_instance.is_online = True
+                bot_instance.last_error = None
+                await db.commit()
+
+            logger.info(f"Bot process started successfully: {bot_instance.bot_name} (PID: {proc.pid})")
+
+            # Monitor process asynchronously in background without blocking this call
+            asyncio.create_task(self._monitor_bot_process(bot_instance, proc, db))
+
+        except Exception as e:
+            logger.error(f"Failed to start bot process: {e}")
+            if db:
+                bot_instance.log_error(str(e))
+                bot_instance.session_status = "error"
+                bot_instance.is_active = False
+                bot_instance.is_online = False
+                await db.commit()
+            raise BotInstanceError(f"Failed to start bot: {e}")
+    
     async def _create_bot_config(self, bot_instance: BotInstance) -> Path:
         """Create configuration file for bot instance"""
         config_data = {
             "bot_name": bot_instance.bot_name,
             "personality": bot_instance.personality,
             "reply_mode": bot_instance.reply_mode,
-            "session_file": str(Path(bot_instance.session_file_path).resolve()),
-            "phone": bot_instance.phone_number,
-            "non_interactive": True,
-            "handlers": {
-                "gawatbaba": ["admin_handler", "coin_handler"],
-                "yayincilara": ["gpt_handler", "common_handler"],
-                "xxxgeisha": ["gpt_handler"],
-            }[bot_instance.personality],
+            "session_file": bot_instance.session_file_path,
             "user_id": bot_instance.user_id,
             "triggers": json.loads(bot_instance.triggers or "[]"),  # type: ignore
             "config": json.loads(bot_instance.config or "{}"),  # type: ignore
             
             # API settings
             "api_base_url": "http://localhost:8000",
+            "openai_api_key": settings.OPENAI_API_KEY,
             "openai_model": settings.OPENAI_MODEL,
             
             # Telegram settings
+            "telegram_api_id": settings.TELEGRAM_API_ID,
+            "telegram_api_hash": settings.TELEGRAM_API_HASH,
             
             # Logging
             "log_level": "INFO",
@@ -210,45 +246,130 @@ class BotLauncherService:
         }
         
         config_file = self.session_storage_path / f"{bot_instance.bot_name}_config.json"
-        fd = os.open(config_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        os.chmod(config_file, 0o600)
-        with os.fdopen(fd, "w") as handle:
-            json.dump(config_data, handle, indent=2)
+        config_file.write_text(json.dumps(config_data, indent=2))
         
         return config_file
     
-    async def stop_bot_instance(self, bot_instance: BotInstance, db: AsyncSession):
-        async def stopped():
-            bot_instance.stop_bot("User requested stop")
-            await db.commit()
-
+    async def _monitor_bot_process(
+        self, 
+        bot_instance: BotInstance, 
+        process: Any,
+        db: Optional[AsyncSession]
+    ) -> None:
+        """Monitor bot process health without blocking request"""
         try:
-            await supervisor.stop(
-                bot_instance.id, on_stopped=stopped,
-                require_owned=bool(bot_instance.is_active or bot_instance.is_online),
-            )
-        except Exception as exc:
-            raise BotInstanceError(str(exc)) from exc
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(None, process.wait)
+            exit_code = process.returncode
+            if _running_processes.get(bot_instance.id) is process:
+                _running_processes.pop(bot_instance.id, None)
 
-    async def restart_bot_instance(self, bot_instance: BotInstance, db: AsyncSession):
-        await self.stop_bot_instance(bot_instance, db)
-        await self._start_bot_process(bot_instance, db)
+            logger.info(f"Bot process exited: {bot_instance.bot_name} with code {exit_code}")
+            if db:
+                try:
+                    if exit_code == 0:
+                        bot_instance.session_status = "stopped"
+                    else:
+                        bot_instance.session_status = "error"
+                        bot_instance.log_error(f"Process exited with code {exit_code}")
+                    bot_instance.is_active = False
+                    bot_instance.is_online = False
+                    await db.commit()
+                except Exception as dberr:
+                    logger.warning(f"Could not update db on process exit: {dberr}")
+        except Exception as e:
+            logger.error(f"Error monitoring bot process: {e}")
+    
+    async def stop_bot_instance(self, bot_instance: BotInstance, db: AsyncSession) -> None:
+        """Stop a running bot instance"""
+        try:
+            proc = _running_processes.get(bot_instance.id)
+            if proc:
+                try:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                except Exception as e:
+                    logger.warning(f"Error terminating process: {e}")
+                _running_processes.pop(bot_instance.id, None)
 
+            # If Baron, also check baron_live.sh stop or PID lock
+            if bot_instance.personality == "baron" or "baron" in (bot_instance.bot_name or "").lower():
+                baron_live_sh = ROOT / "launchers" / "baron_live.sh"
+                if baron_live_sh.exists():
+                    try:
+                        subprocess.run(["/bin/sh", str(baron_live_sh), "stop"], cwd=str(ROOT), timeout=5)
+                    except Exception:
+                        pass
+
+            # Update database
+            bot_instance.stop_bot("User requested stop")
+            bot_instance.session_status = "stopped"
+            bot_instance.is_active = False
+            bot_instance.is_online = False
+            await db.commit()
+            
+            logger.info(f"Bot instance stopped: {bot_instance.bot_name}")
+            
+        except Exception as e:
+            logger.error(f"Failed to stop bot instance: {e}")
+            raise BotInstanceError(f"Failed to stop bot: {e}")
+    
+    async def restart_bot_instance(self, bot_instance: BotInstance, db: AsyncSession) -> None:
+        """Restart a bot instance"""
+        try:
+            # Stop first
+            await self.stop_bot_instance(bot_instance, db)
+            
+            # Wait a bit
+            await asyncio.sleep(2)
+            
+            # Start again
+            await self._start_bot_process(bot_instance, db)
+            
+            logger.info(f"Bot instance restarted: {bot_instance.bot_name}")
+            
+        except Exception as e:
+            logger.error(f"Failed to restart bot instance: {e}")
+            raise BotInstanceError(f"Failed to restart bot: {e}")
+    
     async def get_bot_status(self, bot_instance: BotInstance) -> Dict[str, Any]:
-        """Get comprehensive bot status"""
+        """Get comprehensive bot status with real process check"""
+        proc = _running_processes.get(bot_instance.id)
+        is_running = proc is not None and proc.poll() is None
+
+        # Check Baron lock / pid if Baron personality
+        if not is_running and (bot_instance.personality == "baron" or "baron" in (bot_instance.bot_name or "").lower()):
+            lock_file = ROOT / "data" / "baron_live.lock"
+            pid_file = Path("/tmp/gavatcore-baron-live.pid")
+            target_file = lock_file if lock_file.exists() else pid_file
+            if target_file.exists():
+                try:
+                    pid_text = target_file.read_text().strip()
+                    if pid_text.isdigit():
+                        pid = int(pid_text)
+                        os.kill(pid, 0)
+                        is_running = True
+                except Exception:
+                    pass
+
+        actual_status = "active" if is_running else (bot_instance.session_status if bot_instance.session_status != "active" else "offline")
+
         return {
             "bot_name": bot_instance.bot_name,
             "personality": bot_instance.personality,
-            "status": bot_instance.session_status,
-            "is_active": bot_instance.is_active,  # type: ignore
-            "is_online": bot_instance.is_online,  # type: ignore
-            "uptime_seconds": bot_instance.uptime_seconds,
-            "messages_sent": bot_instance.messages_sent,  # type: ignore
-            "messages_received": bot_instance.messages_received,  # type: ignore
-            "coins_used": bot_instance.coins_used,  # type: ignore
-            "last_seen": bot_instance.last_seen_at.isoformat() if bot_instance.last_seen_at else None,  # type: ignore
-            "error_count": bot_instance.error_count,  # type: ignore
-            "last_error": bot_instance.last_error,  # type: ignore
+            "status": actual_status,
+            "is_active": is_running,
+            "is_online": is_running,
+            "uptime_seconds": bot_instance.uptime_seconds if is_running else 0,
+            "messages_sent": bot_instance.messages_sent or 0,
+            "messages_received": bot_instance.messages_received or 0,
+            "coins_used": bot_instance.coins_used or 0,
+            "last_seen": bot_instance.last_seen_at.isoformat() if bot_instance.last_seen_at else None,
+            "error_count": bot_instance.error_count or 0,
+            "last_error": bot_instance.last_error,
         }
     
     async def _get_user_active_bots(self, user_id: int, db: Optional[AsyncSession]) -> List[BotInstance]:
@@ -291,4 +412,4 @@ class BotLauncherService:
             subscription=subscription,
             personality=default_personality,
             db=db
-        ) 
+        )

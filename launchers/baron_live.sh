@@ -22,7 +22,8 @@ is_running() {
   pid=$(read_pid)
   [ -n "$pid" ] || return 1
   if ! kill -0 "$pid" 2>/dev/null; then
-    "$PYTHON" "$LAUNCHER" campaign-alive >/dev/null 2>&1 && return 0
+    rm -f "$LOCK_FILE"
+    : > "$PID_FILE"
     return 1
   fi
   command=$(ps -p "$pid" -o command= 2>/dev/null || true)
@@ -40,7 +41,7 @@ start_live() {
     return 0
   fi
   cd "$ROOT"
-  nohup "$PYTHON" "$LAUNCHER" start >> "$LOG_FILE" 2>&1 &
+  nohup "$PYTHON" "$LAUNCHER" start "$@" >> "$LOG_FILE" 2>&1 &
   pid=$!
   printf '%s\n' "$pid" > "$PID_FILE"
   sleep 3
@@ -56,6 +57,8 @@ start_live() {
 
 stop_live() {
   if ! is_running; then
+    rm -f "$LOCK_FILE"
+    : > "$PID_FILE"
     echo "Baron çalışmıyor."
     return 0
   fi
@@ -71,21 +74,30 @@ stop_live() {
     return 1
   fi
   : > "$PID_FILE"
+  rm -f "$LOCK_FILE"
   echo "Baron durduruldu."
 }
 
 case "${1:-help}" in
   run|foreground)
+    shift
     cd "$ROOT"
     printf '%s\n' "$$" > "$PID_FILE"
-    exec "$PYTHON" "$LAUNCHER" start
+    exec "$PYTHON" "$LAUNCHER" start "$@"
     ;;
   live)
     cd "$ROOT"
     "$PYTHON" "$LAUNCHER" activate-candidates
     start_live
     ;;
-  start) start_live ;;
+  start)
+    shift
+    start_live "$@"
+    ;;
+  all|start-all|with-lara)
+    shift
+    start_live --with-lara "$@"
+    ;;
   stop) stop_live ;;
   restart)
     stop_live

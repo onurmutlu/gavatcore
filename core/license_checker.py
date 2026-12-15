@@ -1,5 +1,7 @@
 # core/license_checker.py
 
+from __future__ import annotations
+
 import os
 import json
 import datetime
@@ -52,27 +54,18 @@ class LicenseChecker:
             with open(DEMO_ALERTS_FILE, 'w', encoding='utf-8') as f:
                 json.dump(data, f, indent=2, ensure_ascii=False)
 
-    def get_license_status(self, user_id: int) -> str:
+    def get_license_status(self, user_id: int | str) -> str:
         data = self.load_licenses()
         user_id_str = str(user_id)
 
         license_data = data.get(user_id_str)
         if license_data:
             if license_data.get("is_active"):
-                # A paid license must end on expires_at. Entries without that field
-                # (older manual activations) keep their previous open-ended behaviour.
-                expires_at = license_data.get("expires_at")
-                if expires_at:
-                    try:
-                        if datetime.datetime.fromisoformat(expires_at) <= datetime.datetime.now():
-                            return "inactive"
-                    except (TypeError, ValueError):
-                        pass
                 return "active"
             return "inactive"
         return "demo"
 
-    def is_license_valid(self, user_id: int, session_created_at: datetime.datetime, profile: dict = None) -> bool:
+    def is_license_valid(self, user_id: int | str, session_created_at: datetime.datetime, profile: dict = None) -> bool:
         """
         - Sistem botları (owner_id = "system"): her zaman true
         - Müşteri botları: owner_id'ye göre lisans kontrolü
@@ -105,7 +98,7 @@ class LicenseChecker:
             return demo_valid
         return False
 
-    def _handle_demo_expired(self, user_id: int, profile: dict = None):
+    def _handle_demo_expired(self, user_id: int | str, profile: dict = None):
         """Demo süresi dolduğunda akıllı işlem yap"""
         user_id_str = str(user_id)
         alerts = self.load_demo_alerts()
@@ -182,7 +175,7 @@ class LicenseChecker:
         """Tüm demo uyarılarını getir"""
         return self.load_demo_alerts()
 
-    def clear_demo_alert(self, user_id: int):
+    def clear_demo_alert(self, user_id: int | str):
         """Demo uyarısını temizle (lisans aktif edildiğinde)"""
         user_id_str = str(user_id)
         alerts = self.load_demo_alerts()
@@ -192,7 +185,7 @@ class LicenseChecker:
             self.save_demo_alerts(alerts)
             log_event("ADMIN_PANEL", f"✅ Demo uyarısı temizlendi: {user_id}")
 
-    def reactivate_bot_services(self, user_id: int):
+    def reactivate_bot_services(self, user_id: int | str):
         """Bot hizmetlerini yeniden aktif et"""
         try:
             alerts = self.load_demo_alerts()
@@ -232,7 +225,7 @@ class LicenseChecker:
         except Exception as e:
             log_event("ADMIN_PANEL", f"❌ Bot reaktif etme hatası: {e}")
 
-    def activate_license(self, user_id: int, days: int = 30):
+    def activate_license(self, user_id: int | str, days: int = 30):
         """Lisansı aktif et ve bot hizmetlerini geri yükle"""
         data = self.load_licenses()
         uid = str(user_id)
@@ -248,35 +241,7 @@ class LicenseChecker:
         # Bot hizmetlerini yeniden aktif et
         self.reactivate_bot_services(user_id)
 
-    def extend_license(self, user_id: int, days: int):
-        """Add days to a license: an unexpired one is extended, otherwise a new period starts now.
-
-        Used for paid purchases so renewing early never throws away remaining days."""
-        data = self.load_licenses()
-        uid = str(user_id)
-        now = datetime.datetime.now()
-        current = data.get(uid) or {}
-        start, total_days, activated_at = now, days, now.isoformat()
-        if current.get("is_active") and current.get("expires_at"):
-            try:
-                existing = datetime.datetime.fromisoformat(current["expires_at"])
-            except (TypeError, ValueError):
-                existing = None
-            if existing and existing > now:
-                start = existing
-                total_days = int(current.get("license_days") or 0) + days
-                activated_at = current.get("activated_at", activated_at)
-        data[uid] = {
-            "is_active": True,
-            "activated_at": activated_at,
-            "expires_at": (start + datetime.timedelta(days=days)).isoformat(),
-            "license_days": total_days,
-        }
-        self.save_licenses(data)
-        log_event(uid, f"✅ Lisans uzatıldı (+{days} gün)")
-        self.reactivate_bot_services(user_id)
-
-    def deactivate_license(self, user_id: int):
+    def deactivate_license(self, user_id: int | str):
         data = self.load_licenses()
         uid = str(user_id)
         if uid in data:
@@ -284,7 +249,7 @@ class LicenseChecker:
             self.save_licenses(data)
             log_event(uid, "❌ Lisans DEAKTİF edildi")
 
-    def get_session_creation_time(self, user_id: int) -> datetime.datetime:
+    def get_session_creation_time(self, user_id: int | str) -> datetime.datetime:
         """
         Lisans verildiyse 'activated_at', yoksa fallback olarak demo için dosya modifikasyon zamanı kullan.
         """

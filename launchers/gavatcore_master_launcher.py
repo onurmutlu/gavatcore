@@ -87,9 +87,9 @@ class GavatCoreMasterLauncher:
         self.bot_configs = {
             "gawatbaba": BotConfig(
                 name="gawatbaba",
-                persona_file="data/personas/gawatbaba.json",
-                display_name="GawatBaba - Sistem Admin",
-                expected_phone="+447832134241"
+                persona_file="data/personas/babagavat.json",
+                display_name="GawatBaba (@babagawat)",
+                expected_phone="+905341270212"
             ),
             "yayincilara": BotConfig(
                 name="yayincilara",
@@ -572,4 +572,4 @@ async def main():
         sys.exit(1)
 
 if __name__ == "__main__":
-    asyncio.run(main()) 
+    asyncio.run(main())

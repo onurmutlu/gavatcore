@@ -8,12 +8,24 @@ import os
 from typing import Any, Dict, Optional
 from dotenv import load_dotenv
 
+
+def _session_path_for_phone(phone: str) -> str:
+    digits = ''.join(character for character in phone if character.isdigit())
+    return f"sessions/_{digits}.session" if digits else "sessions/asilbaron.session"
+
 class ConfigManager:
     """Centralized configuration manager"""
     
-    def __init__(self):
+    def __init__(self) -> None:
         # Load environment variables
         load_dotenv()
+
+        asilbaron_phone = os.getenv(
+            'ASILBARON_PHONE', os.getenv('GAVATCORE_SYSTEM_PHONE', '')
+        )
+        asilbaron_session_path = os.getenv(
+            'ASILBARON_SESSION_PATH', _session_path_for_phone(asilbaron_phone)
+        )
         
         self._config = {
             # Telegram API
@@ -21,9 +33,24 @@ class ConfigManager:
             'TELEGRAM_API_HASH': os.getenv('TELEGRAM_API_HASH'),
             
             # Bot phones
-            'GAWATBABA_PHONE': os.getenv('GAWATBABA_PHONE', '+447832134241'),
-            'YAYINCILARA_PHONE': os.getenv('YAYINCILARA_PHONE', '+90XXXXXXXXXX'),
-            'XXXGEISHA_PHONE': os.getenv('XXXGEISHA_PHONE', '+90YYYYYYYYY'),
+            'GAWATBABA_PHONE': os.getenv('GAWATBABA_PHONE', '+905341270212'),
+            'BABAGAVAT_PHONE': os.getenv('BABAGAVAT_PHONE', '+905341270212'),
+            'YAYINCILARA_PHONE': os.getenv('YAYINCILARA_PHONE', '+15157448533'),
+            'XXXGEISHA_PHONE': os.getenv('XXXGEISHA_PHONE', '+19142879542'),
+            'ASILBARON_PHONE': asilbaron_phone,
+            'ASILBARON_SESSION_PATH': asilbaron_session_path,
+            'ASILBARON_EXPECTED_USERNAME': os.getenv(
+                'ASILBARON_EXPECTED_USERNAME', 'SiyahKare'
+            ),
+            'ASILBARON_DM_ENABLED': os.getenv(
+                'ASILBARON_DM_ENABLED', 'true'
+            ).lower() == 'true',
+            'ASILBARON_DM_REQUIRE_OPT_IN': os.getenv(
+                'ASILBARON_DM_REQUIRE_OPT_IN', 'false'
+            ).lower() == 'true',
+            'ASILBARON_HYBRID_MODE': os.getenv(
+                'ASILBARON_HYBRID_MODE', 'true'
+            ).lower() == 'true',
             
             # OpenAI
             'OPENAI_API_KEY': os.getenv('OPENAI_API_KEY'),
@@ -59,4 +86,4 @@ class ConfigManager:
             if not self.get(key):
                 raise ValueError(f"Required config key missing: {key}")
         
-        return True 
+        return True

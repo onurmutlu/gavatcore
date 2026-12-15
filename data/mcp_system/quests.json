@@ -138,5 +138,34 @@
     "max_participants": 50,
     "is_active": true,
     "created_at": "2025-05-28T15:43:08.941370"
+  },
+  {
+    "id": "challenge_1789301077",
+    "title": "Test Challenge",
+    "description": "Test grup challenge'ı",
+    "quest_type": "community",
+    "character_id": "babagavat",
+    "requirements": {
+      "min_participants": 5
+    },
+    "rewards": [
+      {
+        "type": "xp",
+        "amount": 100
+      },
+      {
+        "type": "token",
+        "amount": 50
+      },
+      {
+        "type": "badge",
+        "badge_id": "challenge_challenge_1789301077",
+        "badge_name": "Challenge Kahramanı"
+      }
+    ],
+    "duration_hours": 1,
+    "max_participants": 50,
+    "is_active": true,
+    "created_at": "2026-09-13T15:04:37.151117"
   }
 ]

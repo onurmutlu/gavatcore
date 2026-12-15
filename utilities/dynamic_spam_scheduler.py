@@ -10,8 +10,9 @@ import random
 import json
 from pathlib import Path
 from datetime import datetime, timedelta
-from typing import Dict, List, Tuple
+from typing import Dict, List, Tuple, TypedDict
 from utilities.log_utils import log_event
+from telethon import TelegramClient
 from telethon.errors import ChatWriteForbiddenError
 
 # ===== GRUP TRAFİK ANALİZİ =====
@@ -20,12 +21,17 @@ TRAFFIC_WINDOW = 3600  # 1 saat pencere
 ANALYSIS_INTERVAL = 300  # 5 dakika analiz interval
 
 # ===== SPAM FREQUENCY AYARLARI =====
-SPAM_FREQUENCIES = {
-    'very_high': {'interval': (300, 420), 'description': '5-7 dakika (çok yoğun gruplar)'},
-    'high': {'interval': (420, 600), 'description': '7-10 dakika (yoğun gruplar)'},
-    'medium': {'interval': (600, 900), 'description': '10-15 dakika (orta gruplar)'},
-    'low': {'interval': (900, 1800), 'description': '15-30 dakika (sakin gruplar)'},
-    'very_low': {'interval': (1800, 3600), 'description': '30-60 dakika (çok sakin gruplar)'}
+class FrequencyConfig(TypedDict):
+    interval: Tuple[int, int]
+    description: str
+
+
+SPAM_FREQUENCIES: Dict[str, FrequencyConfig] = {
+    'very_high': {'interval': (360, 480), 'description': '6-8 dakika (çok yoğun gruplar)'},
+    'high': {'interval': (480, 600), 'description': '8-10 dakika (yoğun gruplar)'},
+    'medium': {'interval': (480, 900), 'description': '8-15 dakika (orta gruplar)'},
+    'low': {'interval': (900, 1200), 'description': '15-20 dakika (sakin gruplar)'},
+    'very_low': {'interval': (1200, 1800), 'description': '20-30 dakika (çok sakin gruplar)'}
 }
 
 # ===== TRAFİK SEVİYE KRİTERLERİ =====
@@ -38,12 +44,12 @@ TRAFFIC_THRESHOLDS = {
 }
 
 class DynamicSpamScheduler:
-    def __init__(self):
+    def __init__(self) -> None:
         self.group_stats = {}
         self.banned_groups = set()
-        self.last_analysis = 0
+        self.last_analysis: float = 0.0
         
-    def update_group_activity(self, group_id: int, message_count: int = 1):
+    def update_group_activity(self, group_id: int, message_count: int = 1) -> None:
         """Grup aktivitesini günceller"""
         current_time = time.time()
         
@@ -112,7 +118,7 @@ class DynamicSpamScheduler:
         
         return True
     
-    def mark_spam_sent(self, group_id: int):
+    def mark_spam_sent(self, group_id: int) -> None:
         """Spam gönderildiğini işaretle"""
         current_time = time.time()
         
@@ -161,7 +167,7 @@ class DynamicSpamScheduler:
         
         return summary
     
-    async def analyze_all_groups(self, client, username: str):
+    async def analyze_all_groups(self, client: TelegramClient, username: str) -> None:
         """Tüm grupları analiz eder ve istatistikleri günceller"""
         try:
             dialogs = await client.get_dialogs()
@@ -203,7 +209,7 @@ class DynamicSpamScheduler:
 # Global scheduler instance
 dynamic_scheduler = DynamicSpamScheduler()
 
-async def dynamic_spam_loop(client, username: str, profile: dict):
+async def dynamic_spam_loop(client: TelegramClient, username: str, profile: dict) -> None:
     """
     Dinamik spam döngüsü - grup trafiğine göre optimize edilmiş
     """
@@ -297,7 +303,7 @@ async def dynamic_spam_loop(client, username: str, profile: dict):
         log_event(username, f"⏰ Sonraki dinamik spam turu: {next_round_wait/60:.1f} dakika sonra")
         await asyncio.sleep(next_round_wait)
 
-async def start_dynamic_spam_system(client, username: str, profile: dict):
+async def start_dynamic_spam_system(client: TelegramClient, username: str, profile: dict) -> None:
     """Dinamik spam sistemini başlatır"""
     if not profile.get("autospam"):
         log_event(username, "ℹ️ Otomatik spam aktif değil - dinamik sistem başlatılmadı")
@@ -314,8 +320,8 @@ def get_dynamic_stats() -> dict:
     """Dinamik spam istatistiklerini döner"""
     return dynamic_scheduler.get_group_stats_summary()
 
-def reset_dynamic_stats():
+def reset_dynamic_stats() -> None:
     """Dinamik spam istatistiklerini sıfırlar"""
     dynamic_scheduler.group_stats.clear()
     dynamic_scheduler.banned_groups.clear()
-    dynamic_scheduler.last_analysis = 0 
+    dynamic_scheduler.last_analysis = 0.0

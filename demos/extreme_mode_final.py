@@ -1,3 +1,4 @@
+# cspell:ignore babası BabaGAVAT
 from infrastructure.config.logger import get_logger
 
 #!/usr/bin/env python3

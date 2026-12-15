@@ -560,6 +560,90 @@ class MetricsCollector:
         except Exception:
             # Metrik işleme hatası, atla
             pass
+    
+    async def collect_metrics(
+        self,
+        start_time: Optional[datetime] = None,
+        end_time: Optional[datetime] = None
+    ) -> Dict[str, Any]:
+        """
+        Toplanan sistem ve operasyonel metrikleri asenkron olarak derler ve döndürür.
+        
+        Args:
+            start_time: Başlangıç zamanı (opsiyonel filtre)
+            end_time: Bitiş zamanı (opsiyonel filtre)
+            
+        Returns:
+            Özet ve detay metrik verilerini içeren sözlük
+        """
+        # Aktif kuyruktaki metrikleri flush etmeyi dene
+        try:
+            self._flush_metrics()
+        except Exception:
+            pass
+
+        target_dates = []
+        if start_time:
+            end = end_time or datetime.now()
+            curr = start_time.date()
+            while curr <= end.date():
+                target_dates.append(curr.strftime("%Y-%m-%d"))
+                curr += timedelta(days=1)
+        else:
+            target_dates.append(datetime.now().strftime("%Y-%m-%d"))
+
+        aggregated_actions = Counter()
+        aggregated_users = set()
+        
+        for d_str in target_dates:
+            try:
+                report = self.get_daily_report(d_str)
+                if report:
+                    for act, cnt in report.get("actions", {}).items():
+                        aggregated_actions[act] += cnt
+                    for u in report.get("users", {}).keys():
+                        aggregated_users.add(u)
+            except Exception:
+                continue
+
+        with self._flush_lock:
+            for act, cnt in self._counters.get("actions", {}).items():
+                aggregated_actions[act] = max(aggregated_actions[act], cnt)
+            for u in self._counters.get("users", {}).keys():
+                aggregated_users.add(u)
+            
+            custom_counters = dict(self._counters.get("custom", {}))
+            current_gauges = dict(self._gauges)
+
+        total_requests = custom_counters.get("total_requests", sum(aggregated_actions.values()))
+        active_users = len(aggregated_users)
+        
+        error_count = (
+            aggregated_actions.get("error", 0) +
+            aggregated_actions.get("failed", 0) +
+            custom_counters.get("errors", 0)
+        )
+        error_rate = round((error_count / total_requests * 100), 2) if total_requests > 0 else 0.0
+        
+        avg_response_time = current_gauges.get(
+            "avg_response_time",
+            current_gauges.get("response_time", 0.0)
+        )
+
+        return {
+            "total_requests": total_requests,
+            "error_rate": error_rate,
+            "avg_response_time": avg_response_time,
+            "active_users": active_users,
+            "actions": dict(aggregated_actions),
+            "custom": custom_counters,
+            "gauges": current_gauges,
+            "timestamp": datetime.now().isoformat(),
+            "time_range": {
+                "start": start_time.isoformat() if start_time else None,
+                "end": end_time.isoformat() if end_time else None
+            }
+        }
 
 
 # Global metrics collector nesnesi
@@ -635,6 +719,23 @@ def add_metric_handler(handler: Callable[[Dict[str, Any]], None]) -> None:
         handler: Metrikleri işleyecek fonksiyon
     """
     metrics_collector.add_metric_handler(handler)
+
+
+async def collect_metrics(
+    start_time: Optional[datetime] = None,
+    end_time: Optional[datetime] = None
+) -> Dict[str, Any]:
+    """
+    Sistem metriklerini asenkron olarak topla.
+    
+    Args:
+        start_time: Başlangıç zamanı (opsiyonel)
+        end_time: Bitiş zamanı (opsiyonel)
+        
+    Returns:
+        Özet ve detay metrik verileri
+    """
+    return await metrics_collector.collect_metrics(start_time, end_time)
 
 
 # Temizleme işlevi

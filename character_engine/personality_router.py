@@ -7,7 +7,7 @@ from infrastructure.config.logger import get_logger
 
 import random
 import logging
-from typing import Dict, Any, Optional, List, Tuple
+from typing import Dict, Any, Optional, List, Tuple, Callable
 from datetime import datetime
 from enum import Enum
 import structlog
@@ -30,8 +30,8 @@ class ReplyType(Enum):
 class PersonalityRouter:
     """Kişilik bazlı yanıt yönlendirici"""
     
-    def __init__(self):
-        self.routes = {}
+    def __init__(self) -> None:
+        self.routes: Dict[str, Callable] = {}
         logger.info("🎯 PersonalityRouter başlatıldı")
         
         # Kişilik-yanıt tipi eşleşmeleri
@@ -57,12 +57,12 @@ class PersonalityRouter:
             ReplyType.CASUAL: self._casual_strategy
         }
     
-    def add_route(self, personality_type: str, handler):
+    def add_route(self, personality_type: str, handler: Callable) -> None:
         """Kişilik tipi için yönlendirme ekle"""
         self.routes[personality_type] = handler
         logger.info(f"✅ Yönlendirme eklendi: {personality_type}")
 
-    def get_handler(self, personality_type: str):
+    def get_handler(self, personality_type: str) -> Optional[Callable]:
         """Kişilik tipi için yönlendirme al"""
         return self.routes.get(personality_type)
     
@@ -99,6 +99,24 @@ class PersonalityRouter:
             intent = "chat"
             urgency = "medium"
         
+        # Mesaj metninden doğrudan niyet ve tema analizi
+        lowered = user_message.lower()
+        nsfw_keywords = [
+            "azdır", "azgın", "seks", "sex", "sikiş", "sik", "amcık", "yarak", "yarrak",
+            "meme", "göt", "boşal", "yala", "yatak", "soyun", "çıplak", "vücut",
+            "dudak", "öpmek", "öpeyim", "ateşli", "yavrum", "bebeğim", "aşkım", "tatlım",
+            "sexy", "seksi", "hot", "kucak", "öptüm"
+        ]
+        if any(kw in lowered for kw in nsfw_keywords):
+            return ReplyType.SEDUCTIVE, {"level": "direct", "mystery": "low"}
+
+        casual_keywords = [
+            "selam", "merhaba", "naber", "nasılsın", "napıyorsun", "napıyon",
+            "iyi sen", "günaydın", "iyi akşamlar", "iyi geceler", "hey", "naptın"
+        ]
+        if any(kw in lowered for kw in casual_keywords):
+            return ReplyType.CASUAL, {}
+
         # Özel durumlar
         if emotion == "desperate" and trust_index > 0.7:
             return ReplyType.MANIPULATIVE, {"intensity": "high"}
@@ -108,10 +126,6 @@ class PersonalityRouter:
         
         if intent == "flirt" and tone == "flirty":
             return ReplyType.SEDUCTIVE, {"level": "medium"}
-        
-        if message_count < 5:
-            # İlk mesajlarda gizemli ol
-            return ReplyType.MYSTERIOUS, {"reveal": "low"}
         
         # Kişiliğe göre rastgele seç
         possible_types = self.personality_mappings.get(tone, [ReplyType.CASUAL])
@@ -238,7 +252,7 @@ class PersonalityRouter:
         technique = params.get("technique", "validation")
         
         if technique == "guilt":
-            reply += " Ama sen bilirsin tabii..."
+            reply += " Ama karar yine de senin."
         elif technique == "desire":
             reply += " Sana özel bir şeyler hazırlıyorum 😉"
         elif technique == "fear":
@@ -274,16 +288,6 @@ class PersonalityRouter:
     
     def _mysterious_strategy(self, reply: str, params: Dict[str, Any]) -> str:
         """Gizemli strateji uygula"""
-        reveal = params.get("reveal", "medium")
-        
-        if reveal == "low":
-            # Cümleyi yarıda kes
-            if len(reply) > 30:
-                reply = reply[:25] + "..."
-        
-        mystery_endings = [" 🌙", " ✨", " 🔮", "... kim bilir?"]
-        reply += random.choice(mystery_endings)
-        
         return reply
     
     def _seductive_strategy(self, reply: str, params: Dict[str, Any]) -> str:

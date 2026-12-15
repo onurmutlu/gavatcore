@@ -64,6 +64,49 @@ class SystemPromptManager:
                 "authority": "Kuralların ve sistemin değişmez olduğunu vurgulamayı dahil et."
             }
         }
+
+    async def build_prompt(
+        self,
+        character: Any,
+        context: Any,
+        message: str,
+        include_memory: bool = True,
+    ) -> str:
+        """Build a transparent, character-aware prompt for the unified manager."""
+        sections = [
+            character.gpt_prompt or f"You are {character.display_name}.",
+            f"Character: {character.display_name}",
+        ]
+        if getattr(context, "username", ""):
+            sections.append(f"User: {context.username}")
+        if include_memory and getattr(context, "message_history", None):
+            memory_lines = []
+            for entry in context.message_history[-10:]:
+                sender = entry.get("sender", "User")
+                content = entry.get("content", "")
+                memory_lines.append(f"{sender}: {content}")
+            sections.append("Conversation memory:\n" + "\n".join(memory_lines))
+        sections.extend(
+            [
+                f"Current message: {message}",
+                "Be helpful, respectful, and honest that you are an AI when asked.",
+            ]
+        )
+        return "\n\n".join(sections)
+
+    def build_engaging_prompt(
+        self,
+        character: Any,
+        target_audience: str = "group",
+        time_context: str = "",
+    ) -> str:
+        """Build a consent-respecting prompt for an engaging message."""
+        audience = "group chat" if target_audience == "group" else target_audience
+        return (
+            f"Write one engaging message as {character.display_name} for a {audience}. "
+            f"Time context: {time_context or 'unspecified'}. "
+            "Keep it respectful, non-deceptive, and suitable for an opted-in audience."
+        )
     
     async def load_persona(self, character_id: str) -> Optional[Dict[str, Any]]:
         """Persona dosyasını yükle"""

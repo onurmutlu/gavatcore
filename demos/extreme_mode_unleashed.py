@@ -1,3 +1,4 @@
+# cspell:ignore istiyorum
 from infrastructure.config.logger import get_logger
 
 #!/usr/bin/env python3
@@ -46,7 +47,7 @@ class ExtremeModeUnleashed:
         self.response_cache = set()  # Tekrar önleme cache'i
         
         # OpenAI Setup
-        self.openai_client = None
+        self.openai_client: Optional[openai.OpenAI] = None
         self._setup_openai()
         
         # Bot configurations - 3 ana karakter
@@ -165,16 +166,19 @@ class ExtremeModeUnleashed:
                 try:
                     username = bot_config["username"]
                     personality = bot_config["personality"]
+                    if not isinstance(personality, dict):
+                        continue
                     
-                    print(f"   💀 {personality['name']} ACTIVATING...")
+                    bot_name = personality.get("name", username)
+                    print(f"   💀 {bot_name} ACTIVATING...")
                     
                     client = TelegramClient(
-                        bot_config["session"],
+                        str(bot_config["session"]),
                         TELEGRAM_API_ID,
                         TELEGRAM_API_HASH
                     )
                     
-                    await client.start()
+                    await client.start()  # type: ignore
                     me = await client.get_me()
                     
                     self.clients[username] = {
@@ -184,7 +188,8 @@ class ExtremeModeUnleashed:
                         "config": bot_config
                     }
                     
-                    print(f"   🔥 {personality['name']}: @{me.username} UNLEASHED!")
+                    me_username = getattr(me, "username", None) or username
+                    print(f"   🔥 {bot_name}: @{me_username} UNLEASHED!")
                     
                 except Exception as e:
                     logger.error(f"❌ {username} activation error: {e}")
@@ -205,8 +210,10 @@ class ExtremeModeUnleashed:
             # Her bot ile hedefleri tara
             for bot_name, bot_data in self.clients.items():
                 client = bot_data["client"]
+                personality = bot_data.get("personality", {})
+                bot_display_name = personality.get("name", bot_name) if isinstance(personality, dict) else bot_name
                 
-                print(f"   🔍 {bot_data['personality']['name']} scanning targets...")
+                print(f"   🔍 {bot_display_name} scanning targets...")
                 
                 async for dialog in client.iter_dialogs():
                     try:
@@ -278,6 +285,10 @@ class ExtremeModeUnleashed:
     
     async def _generate_extreme_message(self, target_info, bot_personality, context=""):
         """🧠 GPT-4o ile EXTREME mesaj oluştur"""
+        if not self.openai_client:
+            logger.error("OpenAI client is not initialized")
+            return ""
+            
         try:
             # Rastgele tema seç
             theme = random.choice(list(self.extreme_topics.keys()))
@@ -328,7 +339,10 @@ Amacın insanların dikkatini çekmek ve etkileşim yaratmak.
                 presence_penalty=2.0   # Farklılık MAX
             )
             
-            message = response.choices[0].message.content.strip()
+            raw_content = response.choices[0].message.content
+            if not raw_content:
+                raise ValueError("OpenAI returned empty or None content")
+            message = raw_content.strip()
             
             # Tekrar kontrolü
             if message in self.response_cache:
@@ -401,6 +415,10 @@ Amacın insanların dikkatini çekmek ve etkileşim yaratmak.
     
     async def _generate_extreme_dm_response(self, event, bot_name, sender, dm_data):
         """🧠 DM için GPT yanıtı"""
+        if not self.openai_client:
+            logger.error("OpenAI client is not initialized")
+            return
+            
         try:
             bot_data = self.clients[bot_name]
             personality = bot_data["personality"]
@@ -447,7 +465,10 @@ Amacın onunla yakınlaşmak ve sohbeti devam ettirmek.
                 temperature=0.85
             )
             
-            reply = response.choices[0].message.content.strip()
+            raw_content = response.choices[0].message.content
+            if not raw_content:
+                return
+            reply = raw_content.strip()
             
             # Mesajı gönder
             await client.send_message(sender.id, reply)
@@ -512,6 +533,10 @@ Amacın onunla yakınlaşmak ve sohbeti devam ettirmek.
     
     async def _generate_extreme_group_response(self, event, bot_name, sender, original_message):
         """🧠 Grup mesajına GPT yanıtı"""
+        if not self.openai_client:
+            logger.error("OpenAI client is not initialized")
+            return
+            
         try:
             bot_data = self.clients[bot_name]
             personality = bot_data["personality"]
@@ -553,12 +578,16 @@ Sohbete dahil ol ama spam gibi görünme.
                 temperature=0.85
             )
             
-            reply = response.choices[0].message.content.strip()
+            raw_content = response.choices[0].message.content
+            if not raw_content:
+                return
+            reply = raw_content.strip()
             
             # Mesajı gönder
             await event.reply(reply)
             
             # Rate limiting güncelle
+            rate_key = f"{bot_name}:{event.chat_id}"
             self.sent_messages[rate_key] = datetime.now()
             
             print(f"""

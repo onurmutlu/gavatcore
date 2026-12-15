@@ -7,7 +7,7 @@ from infrastructure.config.logger import get_logger
 import os
 import json
 import logging
-from typing import List, Dict, Any, Optional, Tuple
+from typing import List, Dict, Any, Optional, Tuple, cast
 from datetime import datetime
 import asyncio
 from openai import AsyncOpenAI
@@ -17,6 +17,7 @@ try:
     from .token_usage_logger import token_logger
     TOKEN_LOGGING_ENABLED = True
 except ImportError:
+    token_logger = None
     TOKEN_LOGGING_ENABLED = False
     
 logger = logging.getLogger(__name__)
@@ -29,26 +30,48 @@ class GPTReplyGenerator:
         api_key: Optional[str] = None,
         base_url: Optional[str] = None,
         default_model: Optional[str] = None,
-    ):
-        self.api_key = api_key or os.getenv("OPENAI_API_KEY")
-        self.base_url = base_url
-        self.default_model = default_model
-        self.is_xai = bool(base_url and "api.x.ai" in base_url)
+    ) -> None:
+        xai_key = os.getenv("XAI_API_KEY", "").strip()
+        openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+        provider = os.getenv("AI_PROVIDER", "").lower().strip()
+        
+        # xAI (Grok) önceliği
+        use_xai = bool(
+            (base_url and "api.x.ai" in base_url)
+            or provider == "xai"
+            or (xai_key and not openai_key)
+        )
+        
+        if use_xai:
+            self.is_xai = True
+            self.api_key = xai_key or api_key or openai_key
+            self.base_url = base_url or os.getenv("XAI_BASE_URL", "https://api.x.ai/v1")
+            self.default_model = default_model or os.getenv("XAI_MODEL", "grok-4.7")
+        else:
+            self.is_xai = False
+            self.api_key = api_key or openai_key or xai_key
+            self.base_url = base_url
+            self.default_model = default_model or os.getenv("OPENAI_MODEL", "gpt-4o")
+
         if not self.api_key:
-            logger.warning("⚠️ OpenAI API key bulunamadı - GPT özellikleri devre dışı")
+            logger.warning("⚠️ Ne xAI (Grok) ne de OpenAI API key bulunamadı - GPT özellikleri devre dışı")
             self.client = None
         else:
-            client_options = {"api_key": self.api_key}
             if self.base_url:
-                client_options["base_url"] = self.base_url
-            self.client = AsyncOpenAI(**client_options)
-            logger.info("✅ GPT Reply Generator başlatıldı")
+                self.client = AsyncOpenAI(api_key=self.api_key, base_url=self.base_url)
+            else:
+                self.client = AsyncOpenAI(api_key=self.api_key)
+            provider_label = "xAI (Grok)" if self.is_xai else "OpenAI"
+            logger.info(f"✅ {provider_label} Reply Generator başlatıldı")
         
         # Default GPT ayarları
+        default_model_name = self.default_model or (
+            os.getenv("XAI_MODEL", "grok-4.7") if self.is_xai else "gpt-4-turbo-preview"
+        )
         self.default_settings = {
-            "model": self.default_model or "gpt-4-turbo-preview",
-            "temperature": 0.8,
-            "max_tokens": 300,
+            "model": default_model_name,
+            "temperature": 0.7,
+            "max_tokens": 150,
             "presence_penalty": 0.3,
             "frequency_penalty": 0.3
         }
@@ -57,7 +80,7 @@ class GPTReplyGenerator:
         self,
         user_message: str,
         character_config: Dict[str, Any],
-        context_messages: List[Dict[str, str]] = None,
+        context_messages: Optional[List[Dict[str, str]]] = None,
         strategy: Optional[str] = None,
         user_id: Optional[str] = None
     ) -> Optional[str]:
@@ -116,21 +139,25 @@ class GPTReplyGenerator:
                     presence_penalty=settings["presence_penalty"],
                     frequency_penalty=settings["frequency_penalty"],
                 )
-            response = await self.client.chat.completions.create(**request_options)
+            response = await cast(Any, self.client.chat.completions.create)(**request_options)
             
-            reply = response.choices[0].message.content.strip()
+            reply: str = str(response.choices[0].message.content or "").strip()
+            reply = self._clean_reply(reply)
             
             # Token kullanımını logla
-            if TOKEN_LOGGING_ENABLED and response.usage:
-                token_logger.log_usage(
-                    character=character_config.get("name", "Unknown"),
-                    user_id=user_id or "unknown",
-                    model=model,
-                    prompt_tokens=response.usage.prompt_tokens,
-                    completion_tokens=response.usage.completion_tokens,
-                    reply_mode=character_config.get("reply_mode", "gpt"),
-                    success=True
-                )
+            if TOKEN_LOGGING_ENABLED and token_logger and response.usage:
+                try:
+                    token_logger.log_usage(
+                        character=character_config.get("name", "Unknown"),
+                        user_id=user_id or "unknown",
+                        model=model,
+                        prompt_tokens=getattr(response.usage, "prompt_tokens", 0) or 0,
+                        completion_tokens=getattr(response.usage, "completion_tokens", 0) or 0,
+                        reply_mode=character_config.get("reply_mode", "gpt"),
+                        success=True
+                    )
+                except Exception as log_err:
+                    logger.warning(f"⚠️ Token loglama hatası: {log_err}")
             
             # Karaktere özel düzenlemeler
             reply = self._apply_character_style(reply, character_config)
@@ -142,11 +169,11 @@ class GPTReplyGenerator:
             logger.error(f"❌ GPT yanıt üretme hatası: {e}")
             
             # Hata durumunda da logla
-            if TOKEN_LOGGING_ENABLED:
+            if TOKEN_LOGGING_ENABLED and token_logger:
                 token_logger.log_usage(
                     character=character_config.get("name", "Unknown"),
                     user_id=user_id or "unknown",
-                    model=locals().get("model", settings.get("model", "unknown")),
+                    model=locals().get("model") or locals().get("settings", {}).get("model", "unknown"),
                     prompt_tokens=0,
                     completion_tokens=0,
                     reply_mode=character_config.get("reply_mode", "gpt"),
@@ -165,9 +192,22 @@ class GPTReplyGenerator:
         - Teknik/karmaşık → GPT-4
         - Grup mesajları → GPT-3.5 (hız öncelikli)
         """
+        # xAI / Grok kontrolü
+        if self.is_xai:
+            xai_model = character_config.get("xai_model")
+            gpt_model = character_config.get("gpt_model")
+            if isinstance(xai_model, str) and xai_model:
+                return xai_model
+            if isinstance(gpt_model, str) and "grok" in gpt_model.lower():
+                return gpt_model
+            if self.default_model:
+                return self.default_model
+            return os.getenv("XAI_MODEL", "grok-4.7")
+
         # Config'de belirtilmişse öncelik onda
-        if "gpt_model" in character_config:
-            return character_config["gpt_model"]
+        gpt_model = character_config.get("gpt_model")
+        if isinstance(gpt_model, str) and gpt_model:
+            return gpt_model
         if self.default_model:
             return self.default_model
         
@@ -194,24 +234,32 @@ class GPTReplyGenerator:
         # Default: orta seviye
         return "gpt-3.5-turbo-16k"
     
-    def _build_system_prompt(self, character_config: Dict[str, Any], strategy: str = None) -> str:
+    def _build_system_prompt(self, character_config: Dict[str, Any], strategy: Optional[str] = None) -> str:
         """Karakter ve stratejiye göre sistem promptu oluştur"""
         
-        base_prompt = character_config.get("system_prompt", "")
+        base_prompt: str = str(character_config.get("system_prompt") or "")
         
-        # Humanizer ekleme
+        # Humanizer ve kalite kuralları
         humanizer_prompt = """
         
-        ÖNEMLI: ASLA BOT GİBİ DAVRANMA! İnsan gibi yaz:
-        - Bazen yazım hataları yap (çok az)
-        - Emoji ve ses efektleri kullan (hmm, şey, aa gibi)
-        - Bazen eksik cümle kur veya yarıda kes
-        - Duygusal tepkiler ver
-        - Mükemmel değil, doğal ol
+        ÖNEMLİ KURALLAR:
+        - Telegram DM sohbetindesin. Yanıtların kısa, öz, akıcı ve vurucu olsun (1-3 kısa cümle). Asla uzun paragraflar veya makale yazma.
+        - Cümlelerini her zaman tam, dilbilgisine uygun ve eksiksiz bitir. Cümleyi asla yarım bırakma veya kesme.
+        - Cümlelerinin veya mesajının sonunu KESİNLİKLE '...' (üç nokta) ile bitirme; nokta, soru işareti veya ünlem ile tamamla.
+        - Kullanıcıya her turda yalnızca tek bir bütünlüklü ve anlamlı mesaj ilet; parçalı veya arka arkaya mesaj gönderme.
+        - Samimi, karizmatik ve doğal bir ton kullan.
         """
         
         # Strateji bazlı eklemeler
         strategy_prompts = {
+            "seductive": """
+            Baştan çıkarıcı, çekici, ateşli, şehvetli ve cesur ol. Kullanıcının arzusunu canlı tut, cilveli ve açık konuş. NSFW ve erotik sohbete ayak uydur.
+            """,
+            
+            "romantic": """
+            Sıcak, romantik, etkileyici ve tutkulu bir dille yaklaş.
+            """,
+            
             "engage": """
             Kullanıcıyı konuşmaya teşvik et. Sorular sor, merak uyandır.
             Aktif dinleme göster, onun söylediklerini referans al.
@@ -233,8 +281,7 @@ class GPTReplyGenerator:
             """,
             
             "mysterious": """
-            Az konuş, çok şey ima et. Gizemini koru.
-            Direkt cevaplar verme, dolaylı ol.
+            Karizmatik, merak uyandırıcı ve kendinden emin ol. Lafı uzatmadan vurucu konuş.
             """,
             
             "pullback": """
@@ -287,6 +334,31 @@ class GPTReplyGenerator:
         
         return reply
     
+    def _clean_reply(self, text: str) -> str:
+        """Yanıtı temizle; üç nokta ile bitmesini engelle ve tam cümle bütünlüğünü sağla."""
+        cleaned = text.strip()
+        if not cleaned:
+            return cleaned
+
+        # Baş ve sondaki tırnakları temizle
+        if (cleaned.startswith('"') and cleaned.endswith('"')) or (cleaned.startswith("'") and cleaned.endswith("'")):
+            cleaned = cleaned[1:-1].strip()
+
+        # Sondaki üç noktaları temizle ('...', '…', '..')
+        while cleaned.endswith("...") or cleaned.endswith("…"):
+            if cleaned.endswith("..."):
+                cleaned = cleaned[:-3].rstrip()
+            elif cleaned.endswith("…"):
+                cleaned = cleaned[:-1].rstrip()
+        while cleaned.endswith(".."):
+            cleaned = cleaned[:-2].rstrip()
+
+        # Son karakter harf veya rakam ise nokta ekle
+        if cleaned and cleaned[-1].isalnum():
+            cleaned += "."
+
+        return cleaned
+
     async def generate_fallback_reply(
         self,
         character_config: Dict[str, Any],
@@ -309,7 +381,7 @@ class GPTReplyGenerator:
             templates = character_config.get("template_replies", [])
             if templates:
                 import random
-                return random.choice(templates)
+                return str(random.choice(templates))
             return None
         
         try:
@@ -323,26 +395,41 @@ class GPTReplyGenerator:
             if context:
                 prompt += f"\nBağlam: {context}"
             
-            response = await self.client.chat.completions.create(
-                model="gpt-3.5-turbo",  # Fallback için ucuz model
+            fallback_model = (
+                self.default_model or os.getenv("XAI_MODEL", "grok-4.7")
+                if self.is_xai
+                else "gpt-3.5-turbo"
+            )
+            req_params = dict(
+                model=fallback_model,
                 messages=[{"role": "system", "content": prompt}],
                 temperature=0.9,
                 max_tokens=100
             )
+            effort = os.getenv("XAI_REASONING_EFFORT")
+            if self.is_xai and effort:
+                req_params["reasoning_effort"] = effort
+            response = await cast(Any, self.client.chat.completions.create)(**req_params)
             
             # Token kullanımını logla
-            if TOKEN_LOGGING_ENABLED and response.usage:
-                token_logger.log_usage(
-                    character=name,
-                    user_id=user_id or "fallback",
-                    model="gpt-3.5-turbo",
-                    prompt_tokens=response.usage.prompt_tokens,
-                    completion_tokens=response.usage.completion_tokens,
-                    reply_mode="fallback",
-                    success=True
-                )
+            if TOKEN_LOGGING_ENABLED and token_logger and response.usage:
+                try:
+                    token_logger.log_usage(
+                        character=name,
+                        user_id=user_id or "fallback",
+                        model=fallback_model,
+                        prompt_tokens=getattr(response.usage, "prompt_tokens", 0) or 0,
+                        completion_tokens=getattr(response.usage, "completion_tokens", 0) or 0,
+                        reply_mode="fallback",
+                        success=True
+                    )
+                except Exception as log_err:
+                    logger.warning(f"⚠️ Token loglama hatası: {log_err}")
             
-            return response.choices[0].message.content.strip()
+            content = response.choices[0].message.content
+            if content:
+                return str(content).strip()
+            return None
             
         except Exception as e:
             logger.error(f"❌ Fallback yanıt üretme hatası: {e}")
@@ -351,7 +438,7 @@ class GPTReplyGenerator:
             templates = character_config.get("template_replies", [])
             if templates:
                 import random
-                return random.choice(templates)
+                return str(random.choice(templates))
             
             return None
     
@@ -386,15 +473,27 @@ class GPTReplyGenerator:
             }}
             """
             
-            response = await self.client.chat.completions.create(
-                model="gpt-3.5-turbo",  # Analiz için ucuz model yeterli
+            analysis_model = (
+                self.default_model or os.getenv("XAI_MODEL", "grok-4.7")
+                if self.is_xai
+                else "gpt-3.5-turbo"
+            )
+            req_params = dict(
+                model=analysis_model,
                 messages=[{"role": "system", "content": analysis_prompt}],
                 temperature=0.3,
                 max_tokens=200
             )
+            effort = os.getenv("XAI_REASONING_EFFORT")
+            if self.is_xai and effort:
+                req_params["reasoning_effort"] = effort
+            response = await cast(Any, self.client.chat.completions.create)(**req_params)
             
             result = response.choices[0].message.content.strip()
-            return json.loads(result)
+            data = json.loads(result)
+            if isinstance(data, dict):
+                return cast(Dict[str, Any], data)
+            raise ValueError("Analiz sonucu JSON nesnesi değil")
             
         except Exception as e:
             logger.error(f"❌ Mesaj analiz hatası: {e}")

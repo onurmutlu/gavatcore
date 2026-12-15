@@ -23,16 +23,16 @@ class Simple3BotLauncher:
     def __init__(self):
         self.bots = {
             "gawatbaba": {
-                "display_name": "GawatBaba - Sistem Admin",
-                "persona_file": "data/personas/gawatbaba.json",
-                "expected_phone": "+447832134241",
+                "display_name": "GawatBaba (@babagawat)",
+                "persona_file": "data/personas/babagavat.json",
+                "expected_phone": "+905341270212",
                 "process": None,
                 "status": "stopped"
             },
             "yayincilara": {
-                "display_name": "Yayıncı Lara - Streamer",
+                "display_name": "Yayıncı Lara (@yayincilaraniz)",
                 "persona_file": "data/personas/yayincilara.json", 
-                "expected_phone": "+905382617727",
+                "expected_phone": "+15157448533",
                 "process": None,
                 "status": "stopped"
             },
@@ -310,4 +310,4 @@ def main():
         return 1
 
 if __name__ == "__main__":
-    sys.exit(main()) 
+    sys.exit(main())

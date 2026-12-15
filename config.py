@@ -121,6 +121,16 @@ class OpenAIConfig:
             raise ConfigValidationError("OpenAI temperature must be between 0.0 and 2.0")
 
 @dataclass
+class XAIConfig:
+    """xAI (Grok) API configuration."""
+    api_key: str = ""
+    base_url: str = "https://api.x.ai/v1"
+    model: str = "grok-4.6"
+    reasoning_effort: str = "low"
+    timeout: float = 30.0
+
+
+@dataclass
 class SecurityConfig:
     """Security configuration with user and group access control."""
     authorized_users: List[int] = field(default_factory=list)
@@ -375,6 +385,15 @@ try:
         max_tokens=int(os.getenv("OPENAI_MAX_TOKENS", "150")),
         temperature=float(os.getenv("OPENAI_TEMPERATURE", "0.7"))
     )
+
+    xai_config = XAIConfig(
+        api_key=os.getenv("XAI_API_KEY", ""),
+        base_url=os.getenv("XAI_BASE_URL", "https://api.x.ai/v1"),
+        model=os.getenv("XAI_MODEL", "grok-4.6"),
+        reasoning_effort=os.getenv("XAI_REASONING_EFFORT", "low"),
+        timeout=float(os.getenv("XAI_TIMEOUT", "30.0"))
+    )
+
     
     # Parse authorized users from multiple sources
     authorized_users_list: List[int] = []
@@ -470,8 +489,20 @@ OPENAI_TURBO_MODEL: str = openai_config.turbo_model
 OPENAI_VISION_MODEL: str = openai_config.vision_model
 OPENAI_MAX_TOKENS: int = openai_config.max_tokens
 
+XAI_API_KEY: str = xai_config.api_key
+XAI_BASE_URL: str = xai_config.base_url
+XAI_MODEL: str = xai_config.model
+XAI_REASONING_EFFORT: str = xai_config.reasoning_effort
+AI_PROVIDER: str = os.getenv("AI_PROVIDER", "xai" if xai_config.api_key else "openai")
+
+
 AUTHORIZED_USERS: List[int] = security_config.authorized_users
 ALLOWED_GROUPS: List[int] = security_config.allowed_groups
+GAVATCORE_ADMIN_ID: Optional[int] = (
+    int(os.getenv("GAVATCORE_ADMIN_ID"))
+    if os.getenv("GAVATCORE_ADMIN_ID") and os.getenv("GAVATCORE_ADMIN_ID").isdigit()
+    else (security_config.authorized_users[0] if security_config.authorized_users else None)
+)
 
 MAX_CONCURRENT_OPERATIONS: int = performance_config.max_concurrent_operations
 MESSAGE_RATE_LIMIT: int = performance_config.message_rate_limit
@@ -806,7 +837,7 @@ def get_config_summary(config: Optional[Dict[str, Any]] = None) -> ConfigSummary
                     return "***masked***"
             return value
         
-        summary = {}
+        summary: Dict[str, Any] = {}
         for key, value in config.items():
             if isinstance(value, dict):
                 summary[key] = {k: mask_sensitive_value(k, v) for k, v in value.items()}
@@ -880,7 +911,7 @@ LOG_FILE_PATH=logs/gavatcore.log
 
 __all__ = [
     # Configuration classes
-    "TelegramConfig", "DatabaseConfig", "OpenAIConfig", "SecurityConfig", 
+    "TelegramConfig", "DatabaseConfig", "OpenAIConfig", "XAIConfig", "SecurityConfig", 
     "PerformanceConfig", "FeatureFlags", "ConfigSummary",
     
     # Enums
@@ -891,6 +922,7 @@ __all__ = [
     "ADMIN_BOT_TOKEN", "GAVATCORE_ADMIN_ID", "TELEGRAM_API_ID", "TELEGRAM_API_HASH",
     "MONGO_URI", "MONGO_DATABASE", "REDIS_URL", "REDIS_TTL", "DATABASE_URL",
     "OPENAI_API_KEY", "OPENAI_MODEL", "OPENAI_TURBO_MODEL", "OPENAI_VISION_MODEL", "OPENAI_MAX_TOKENS",
+    "XAI_API_KEY", "XAI_BASE_URL", "XAI_MODEL", "XAI_REASONING_EFFORT", "AI_PROVIDER",
     "AUTHORIZED_USERS", "ALLOWED_GROUPS", "FEATURES",
     "DEBUG_MODE", "ENVIRONMENT", "LOG_LEVEL", "LOG_FORMAT",
     "MAX_CONCURRENT_OPERATIONS", "MESSAGE_RATE_LIMIT",
@@ -985,10 +1017,6 @@ PERFORMANCE_LOG_INTERVAL = 300  # 5 minutes
 SECURITY_ENABLED = True
 API_KEY_REQUIRED = True
 
-# Logging Settings
-LOG_LEVEL = "INFO"
-LOG_FORMAT = "json"
-
 # Feature Flags
 FEATURES = {
     "ai_content": True,
@@ -1009,6 +1037,16 @@ SMTP_PORT = 587
 SMTP_USER = "noreply@example.com"
 SMTP_PASSWORD = "password"
 
+# Redis bağlantı parametreleri (file_utils ve cache sistemleri için)
+REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
+REDIS_PORT = int(os.getenv("REDIS_PORT", "6379"))
+REDIS_PASSWORD = os.getenv("REDIS_PASSWORD", None)
+
+# Error tracker parametreleri
+TELEGRAM_ADMIN_ID = GAVATCORE_ADMIN_ID
+ERROR_LOG_MAX_SIZE = int(os.getenv("ERROR_LOG_MAX_SIZE", str(10 * 1024 * 1024)))
+ERROR_LOG_BACKUP_COUNT = int(os.getenv("ERROR_LOG_BACKUP_COUNT", "5"))
+
 OPENAI_TTS_VOICE = "alloy"
 OPENAI_STT_MODEL = "whisper-1"
 CHARACTER_AI_MODEL = "gpt-4o"
@@ -1018,7 +1056,13 @@ ENABLE_VOICE_AI = True
 ENABLE_SENTIMENT_ANALYSIS = True
 ENABLE_PERSONALITY_ANALYSIS = True
 
-METRICS_RETENTION_DAYS = 30
+# Metrics ve Dashboard ayarları
+METRICS_DIR = os.getenv("METRICS_DIR", "data/metrics")
+METRICS_FORMAT = os.getenv("METRICS_FORMAT", "json")
+METRICS_FLUSH_INTERVAL = int(os.getenv("METRICS_FLUSH_INTERVAL", "60"))
+DASHBOARD_API_KEY = os.getenv("DASHBOARD_API_KEY", "")
+DASHBOARD_API_URL = os.getenv("DASHBOARD_API_URL", "")
+METRICS_RETENTION_DAYS = int(os.getenv("METRICS_RETENTION_DAYS", "30"))
 
 
 # ==================== TELEGRAM WEBHOOK ====================

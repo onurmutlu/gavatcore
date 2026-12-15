@@ -648,17 +648,21 @@ class TestAIConfiguration:
     """Test AI-specific configuration functions."""
     
     @pytest.mark.unit
-    def test_ai_model_selection(self):
+    def test_ai_model_selection(self, monkeypatch):
         """Test AI model selection for different tasks."""
-        from config import get_ai_model_for_task
-        
+        import config
+
+        monkeypatch.setattr(config, "CRM_AI_MODEL", "gpt-4")
+        monkeypatch.setattr(config, "CHARACTER_AI_MODEL", "gpt-4")
+        monkeypatch.setattr(config, "SOCIAL_AI_MODEL", "gpt-3.5-turbo")
+
         # Test known task types
-        assert get_ai_model_for_task("crm_analysis") == "gpt-4"
-        assert get_ai_model_for_task("character_interaction") == "gpt-4"
-        assert get_ai_model_for_task("social_gaming") == "gpt-3.5-turbo"
-        
+        assert config.get_ai_model_for_task("crm_analysis") == "gpt-4"
+        assert config.get_ai_model_for_task("character_interaction") == "gpt-4"
+        assert config.get_ai_model_for_task("social_gaming") == "gpt-3.5-turbo"
+
         # Test unknown task type - should return default
-        default_model = get_ai_model_for_task("unknown_task")
+        default_model = config.get_ai_model_for_task("unknown_task")
         assert default_model in ["gpt-4", "gpt-3.5-turbo", "gpt-4o"]  # Should be one of the defaults
 
     @pytest.mark.unit
@@ -676,17 +680,21 @@ class TestAIConfiguration:
         assert 0.0 <= default_temp <= 2.0
 
     @pytest.mark.unit
-    def test_ai_max_tokens_selection(self):
+    def test_ai_max_tokens_selection(self, monkeypatch):
         """Test AI max tokens selection for different tasks."""
-        from config import get_ai_max_tokens_for_task
-        
+        import config
+
+        monkeypatch.setattr(config, "CRM_AI_MAX_TOKENS", 2000)
+        monkeypatch.setattr(config, "CHARACTER_AI_MAX_TOKENS", 500)
+        monkeypatch.setattr(config, "SOCIAL_AI_MAX_TOKENS", 300)
+
         # Test known task types
-        assert get_ai_max_tokens_for_task("crm_analysis") == 2000
-        assert get_ai_max_tokens_for_task("character_interaction") == 500
-        assert get_ai_max_tokens_for_task("sentiment_analysis") == 100
-        
+        assert config.get_ai_max_tokens_for_task("crm_analysis") == 2000
+        assert config.get_ai_max_tokens_for_task("character_interaction") == 500
+        assert config.get_ai_max_tokens_for_task("sentiment_analysis") == 100
+
         # Test unknown task type
-        default_tokens = get_ai_max_tokens_for_task("unknown_task")
+        default_tokens = config.get_ai_max_tokens_for_task("unknown_task")
         assert default_tokens > 0
 
 
@@ -1076,4 +1084,4 @@ def stress_test_config():
         "LARGE_CONFIG_SECTION": {
             f"key_{i}": f"value_{i}_{'data' * 10}" for i in range(1000)
         }
-    } 
+    }

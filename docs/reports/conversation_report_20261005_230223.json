@@ -1,0 +1,129 @@
+{
+  "overall": {
+    "total_conversations": 5,
+    "total_sent": 7,
+    "total_replies": 3,
+    "reply_rate_percent": 42.86,
+    "avg_latency_seconds": 81.1,
+    "total_dm_conversions": 0,
+    "avg_engagement_score": 1.6,
+    "avg_ban_risk_score": 0.0,
+    "is_peak_hours": false,
+    "is_avoid_hours": false
+  },
+  "category_performance": [
+    {
+      "category": "grup_aktivitesi",
+      "sent_count": 3,
+      "replies": 2,
+      "reply_rate": 66.7,
+      "dm_conversions": 0,
+      "avg_engagement": 2.5,
+      "ban_risk": 0.0
+    },
+    {
+      "category": "samimi_sohbet",
+      "sent_count": 3,
+      "replies": 1,
+      "reply_rate": 33.3,
+      "dm_conversions": 0,
+      "avg_engagement": 1.5,
+      "ban_risk": 0.0
+    },
+    {
+      "category": "pozitif_enerji",
+      "sent_count": 1,
+      "replies": 0,
+      "reply_rate": 0.0,
+      "dm_conversions": 0,
+      "avg_engagement": 0.0,
+      "ban_risk": 0.0
+    }
+  ],
+  "persona_performance": [
+    {
+      "persona": "babagavat",
+      "sent_count": 3,
+      "replies": 2,
+      "reply_rate": 66.7,
+      "dm_conversions": 0,
+      "avg_engagement": 2.5
+    },
+    {
+      "persona": "yayincilara",
+      "sent_count": 3,
+      "replies": 1,
+      "reply_rate": 33.3,
+      "dm_conversions": 0,
+      "avg_engagement": 1.5
+    },
+    {
+      "persona": "xxxgeisha",
+      "sent_count": 1,
+      "replies": 0,
+      "reply_rate": 0.0,
+      "dm_conversions": 0,
+      "avg_engagement": 0.0
+    }
+  ],
+  "top_starters": [
+    {
+      "content": "Fotoğraf paylaşımı yapıyor muyuz? 📸",
+      "category": "grup_aktivitesi",
+      "persona": "babagavat",
+      "reply_count": 2,
+      "dm_conversions": 0,
+      "engagement_score": 5.0
+    },
+    {
+      "content": "Herkese günaydın! Kahve içen var mı? ☕",
+      "category": "samimi_sohbet",
+      "persona": "yayincilara",
+      "reply_count": 1,
+      "dm_conversions": 0,
+      "engagement_score": 3.0
+    },
+    {
+      "content": "Pozitif haberler paylaşalım 📰",
+      "category": "pozitif_enerji",
+      "persona": "babagavat",
+      "reply_count": 0,
+      "dm_conversions": 0,
+      "engagement_score": 0.0
+    },
+    {
+      "content": "Akşam için kahveler hazır mı ahali? ☕",
+      "category": "samimi_sohbet",
+      "persona": "yayincilara",
+      "reply_count": 0,
+      "dm_conversions": 0,
+      "engagement_score": 0.0
+    },
+    {
+      "content": "Haftalık toplantı var mı? 📅",
+      "category": "grup_aktivitesi",
+      "persona": "xxxgeisha",
+      "reply_count": 0,
+      "dm_conversions": 0,
+      "engagement_score": 0.0
+    }
+  ],
+  "top_groups": [
+    {
+      "group_name": "İstanbul Gece Hayatı",
+      "conversation_count": 3,
+      "engagement_level": "high"
+    },
+    {
+      "group_name": "Gençlik Sohbet",
+      "conversation_count": 2,
+      "engagement_level": "high"
+    },
+    {
+      "group_name": "Kripto Sohbet Grubu",
+      "conversation_count": 1,
+      "engagement_level": "high"
+    }
+  ],
+  "timestamp": "2026-10-05T23:02:23.211513"
+}

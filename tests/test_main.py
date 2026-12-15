@@ -270,13 +270,6 @@ async def test_connections_direct():
         mock_redis.ping.assert_called_once()
         mock_mongo.command.assert_called_once_with("ping")
 
-# --- Test Configuration ---
-@pytest.fixture(scope="session")
-def event_loop():
-    """Create event loop for tests"""
-    loop = asyncio.get_event_loop_policy().new_event_loop()
-    yield loop
-    loop.close()
 
 if __name__ == "__main__":
     # Run tests
@@ -285,4 +278,4 @@ if __name__ == "__main__":
         "-v",
         "--tb=short",
         "--asyncio-mode=auto"
-    ]) 
+    ])

@@ -37,19 +37,34 @@ SESSION_DIR.mkdir(exist_ok=True)
 # Bot configurations with their phone numbers
 BOT_CONFIGS = {
     'lara': {
-        'phone': os.getenv('YAYINCILARA_PHONE', '+905382617727'),
-        'display_name': 'Lara - Flirty Streamer',
+        'phone': os.getenv('YAYINCILARA_PHONE', '+15157448533'),
+        'display_name': 'Yayıncı Lara (@yayincilaraniz)',
         'persona_file': 'data/personas/yayincilara.json'
     },
+    'yayincilaraniz': {
+        'phone': os.getenv('YAYINCILARA_PHONE', '+15157448533'),
+        'display_name': 'Yayıncı Lara (@yayincilaraniz)',
+        'persona_file': 'data/personas/yayincilaraniz.json'
+    },
     'babagavat': {
-        'phone': os.getenv('GAWATBABA_PHONE', '+447832134241'),
-        'display_name': 'BabaGavat - Club Leader', 
-        'persona_file': 'data/personas/babagavat.json'
+        'phone': os.getenv('GAWATBABA_PHONE', '+905341270212'),
+        'display_name': 'BabaGavat (@babagavat)', 
+        'persona_file': 'data/personas/gawatbaba.json'
+    },
+    'gawatbaba': {
+        'phone': os.getenv('GAWATBABA_PHONE', '+905341270212'),
+        'display_name': 'GawatBaba (@babagavat)', 
+        'persona_file': 'data/personas/gawatbaba.json'
     },
     'geisha': {
         'phone': os.getenv('XXXGEISHA_PHONE', '+905486306226'),
         'display_name': 'Geisha - Sophisticated Moderator',
         'persona_file': 'data/personas/xxxgeisha.json'
+    },
+    'baron': {
+        'phone': os.getenv('GAVATCORE_SYSTEM_PHONE', '+905325566496'),
+        'display_name': 'Baron - System Account',
+        'persona_file': 'data/personas/baron.json'
     }
 }
 
@@ -62,7 +77,13 @@ def get_session_file(bot_name: str, phone: str = None) -> Path:
     if phone is None:
         phone = BOT_CONFIGS.get(bot_name, {}).get('phone', '')
     clean_phone = phone.replace('+', '').replace('-', '').replace(' ', '')
-    return SESSION_DIR / f"{bot_name}_{clean_phone}.session"
+    p1 = SESSION_DIR / f"_{clean_phone}.session"
+    if p1.exists():
+        return p1
+    p2 = SESSION_DIR / f"{bot_name}_{clean_phone}.session"
+    if p2.exists():
+        return p2
+    return p1
 
 def get_bot_config(bot_name: str) -> Dict:
     """Get bot configuration by name"""

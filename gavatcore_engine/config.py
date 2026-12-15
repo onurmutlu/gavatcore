@@ -7,11 +7,19 @@ Centralized configuration management with environment variables.
 
 import os
 from typing import List, Optional
-from pydantic import BaseSettings, Field
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     """Application settings."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
     
     # App settings
     app_name: str = Field(default="GavatCore Engine", env="APP_NAME")
@@ -69,11 +77,6 @@ class Settings(BaseSettings):
     postgres_user: Optional[str] = Field(default=None, env="POSTGRES_USER")
     postgres_password: Optional[str] = Field(default=None, env="POSTGRES_PASSWORD")
     postgres_db: Optional[str] = Field(default=None, env="POSTGRES_DB")
-    
-    class Config:
-        env_file = ".env"
-        env_file_encoding = "utf-8"
-        case_sensitive = False
     
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -160,4 +163,4 @@ def get_settings() -> Settings:
     global _settings
     if _settings is None:
         _settings = Settings()
-    return _settings 
+    return _settings

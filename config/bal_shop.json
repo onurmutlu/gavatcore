@@ -1,0 +1,26 @@
+{
+  "shop_username": "",
+  "shop_title": "🍯 Bal Kutusu mağazası",
+  "sales_enabled": false,
+  "support": "@SiyahKare",
+  "products": {
+    "bal_dm": {
+      "title": "Bal ile Özel Sohbet",
+      "description": "Bal ile birebir özel sohbet (DM).",
+      "stars": null,
+      "content": "Ödemen alındı, teşekkürler 🍯 Bal sana kısa süre içinde @balkutusuu hesabından yazacak. Sorun olursa: @SiyahKare"
+    },
+    "bal_ses": {
+      "title": "Sesli Mesaj Paketi",
+      "description": "Bal'dan sana özel sesli mesajlar.",
+      "stars": null,
+      "content": "Ödemen alındı 🐝 Sesli mesajların @balkutusuu hesabından gönderilecek. Sorun olursa: @SiyahKare"
+    },
+    "bal_vip": {
+      "title": "VIP Kovan Üyeliği",
+      "description": "Bal'ın VIP Kovan grubuna üyelik.",
+      "stars": null,
+      "content": "VIP Kovan'a hoş geldin 💛 Davet bağlantın: VIP_KOVAN_DAVET_LINKI"
+    }
+  }
+}

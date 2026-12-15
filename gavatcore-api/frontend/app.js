@@ -15,12 +15,30 @@ function reset(message = '') {
 window.addEventListener('session-expired', () => reset('Oturumunuz sona erdi. Tekrar giriş yapın.'));
 $('logout').addEventListener('click', () => reset());
 
+function setTab(tab) {
+  const isLeads = tab === 'leads';
+  const botsEl = $('bots');
+  const leadsEl = $('leads');
+  const navBots = $('nav-bots');
+  const navLeads = $('nav-leads');
+  if (botsEl) { botsEl.hidden = isLeads; botsEl.style.display = isLeads ? 'none' : ''; }
+  if (leadsEl) { leadsEl.hidden = !isLeads; leadsEl.style.display = isLeads ? 'flex' : 'none'; }
+  if (navBots) { navBots.classList.toggle('selected', !isLeads); }
+  if (navLeads) { navLeads.classList.toggle('selected', isLeads); }
+}
+if ($('nav-bots')) $('nav-bots').addEventListener('click', (e) => { e.preventDefault(); setTab('bots'); });
+if ($('nav-leads')) $('nav-leads').addEventListener('click', (e) => { e.preventDefault(); setTab('leads'); });
+
 async function capabilities() {
   try {
     const data = await api('/panel/capabilities', { authenticated: false });
     $('preview').hidden = !data.local_preview; $('preview-login').hidden = !data.local_preview;
-    text('capability-reason', data.process_control_reason);
-  } catch { text('capability-reason', 'Sunucu yetenekleri alınamadı. Süreç kontrolü kullanılamıyor.'); }
+    if (data.process_control) {
+      text('capability-reason', 'Süreç yöneticisi bağlı. Botları başlatıp durdurabilirsiniz.');
+    } else {
+      text('capability-reason', data.process_control_reason || 'Süreç kontrolü kullanılamıyor.');
+    }
+  } catch { text('capability-reason', 'Sunucu yetenekleri alınamadı.'); }
 }
 
 async function enter() {
@@ -106,6 +124,13 @@ async function openDetail(bot, button) {
     text('last-error', details.last_error || 'Kayıtlı hata bulunmuyor.');
     $('reply-mode').value = settings.reply_mode; $('scheduler-enabled').checked = settings.scheduler_enabled;
     $('scheduler-interval').value = settings.scheduler_interval; text('save-message', '');
+    
+    const isOnline = Boolean(details.is_online || details.is_active);
+    $('start-bot').disabled = isOnline;
+    $('stop-bot').disabled = !isOnline;
+    $('delete-bot').disabled = false;
+    text('process-message', isOnline ? 'Bot şu anda aktif ve çevrimiçi.' : 'Bot durduruldu / çevrimdışı.');
+    
     $('detail-dialog').showModal();
   } catch (error) { if (epoch === generation) notice(error.message); }
   finally { button.disabled = false; }
@@ -125,6 +150,89 @@ $('settings-form').addEventListener('submit', async (event) => {
     await refresh();
   } catch (error) { if (epoch === generation && selectedId === id) text('save-message', error.message); }
   finally { $('save-settings').disabled = false; }
+});
+
+$('start-bot').addEventListener('click', async () => {
+  if (selectedId === null) return;
+  const id = selectedId;
+  $('start-bot').disabled = true; $('stop-bot').disabled = true;
+  text('process-message', 'Bot başlatılıyor…');
+  try {
+    await api(`/bots/${id}/start`, { method: 'POST' });
+    text('process-message', 'Bot başarıyla başlatıldı.');
+    $('start-bot').disabled = true; $('stop-bot').disabled = false;
+    await refresh();
+  } catch (err) {
+    text('process-message', `Başlatma hatası: ${err.message}`);
+    $('start-bot').disabled = false;
+  }
+});
+
+$('stop-bot').addEventListener('click', async () => {
+  if (selectedId === null) return;
+  const id = selectedId;
+  $('start-bot').disabled = true; $('stop-bot').disabled = true;
+  text('process-message', 'Bot durduruluyor…');
+  try {
+    await api(`/bots/${id}/stop`, { method: 'POST' });
+    text('process-message', 'Bot durduruldu.');
+    $('start-bot').disabled = false; $('stop-bot').disabled = true;
+    await refresh();
+  } catch (err) {
+    text('process-message', `Durdurma hatası: ${err.message}`);
+    $('stop-bot').disabled = false;
+  }
+});
+
+$('delete-bot').addEventListener('click', async () => {
+  if (selectedId === null) return;
+  const id = selectedId;
+  if (!confirm('Bu botu sistemden tamamen silmek istediğinize emin misiniz?')) return;
+  $('delete-bot').disabled = true;
+  text('process-message', 'Bot siliniyor…');
+  try {
+    await api(`/bots/${id}`, { method: 'DELETE' });
+    $('detail-dialog').close();
+    notice('Bot başarıyla silindi.');
+    await refresh();
+  } catch (err) {
+    text('process-message', `Silme hatası: ${err.message}`);
+    $('delete-bot').disabled = false;
+  }
+});
+
+$('open-create-dialog').addEventListener('click', () => {
+  $('create-name').value = '';
+  $('create-phone').value = '';
+  $('create-personality').value = 'baron';
+  $('create-mode').value = 'hybrid';
+  $('create-error').hidden = true;
+  $('create-dialog').showModal();
+});
+$('close-create').addEventListener('click', () => $('create-dialog').close());
+
+$('create-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  $('create-submit').disabled = true;
+  $('create-error').hidden = true;
+  try {
+    const custom_name = $('create-name').value.trim();
+    const personality = $('create-personality').value;
+    const phone_number = $('create-phone').value.trim() || undefined;
+    const reply_mode = $('create-mode').value;
+    await api('/bots/create', {
+      method: 'POST',
+      body: { custom_name, personality, phone_number, reply_mode },
+    });
+    $('create-dialog').close();
+    notice(`Bot başarıyla oluşturuldu: ${custom_name}`);
+    await refresh();
+  } catch (err) {
+    text('create-error', err.message);
+    $('create-error').hidden = false;
+  } finally {
+    $('create-submit').disabled = false;
+  }
 });
 
 capabilities();

@@ -10,12 +10,13 @@ import random
 import json
 from pathlib import Path
 from datetime import datetime, timedelta
-from typing import Dict, List, Tuple
-from utilities.log_utils import log_event
+from typing import Any, Dict, List, Tuple
+from telethon import TelegramClient
 from telethon.errors import ChatWriteForbiddenError
+from utilities.log_utils import log_event
 
 class AdaptiveSpamScheduler:
-    def __init__(self):
+    def __init__(self) -> None:
         self.group_stats = {}
         self.banned_groups = set()
         self.last_spam_times = {}  # {group_id: timestamp}
@@ -46,7 +47,7 @@ class AdaptiveSpamScheduler:
                 return True
         return False
     
-    def update_group_activity(self, group_id: int, sender_id: int):
+    def update_group_activity(self, group_id: int, sender_id: int) -> None:
         """Grup aktivitesini güncelle"""
         current_time = time.time()
         
@@ -110,15 +111,15 @@ class AdaptiveSpamScheduler:
         frequency = self.get_group_frequency(group_id)
         settings = self.get_bot_settings(profile)
         
-        # Frekansa göre interval hesapla
+        # Frekansa göre interval hesapla (6-8-15 dakika)
         if frequency > 5:  # Çok aktif grup (5+ mesaj/dakika)
-            base_interval = random.randint(300, 600)  # 5-10 dakika
+            base_interval = random.choice([360, 480])  # 6-8 dakika
         elif frequency > 2:  # Aktif grup (2-5 mesaj/dakika)
-            base_interval = random.randint(180, 360)  # 3-6 dakika
+            base_interval = random.choice([360, 480, 900])  # 6-8-15 dakika
         elif frequency > 0.5:  # Orta grup (0.5-2 mesaj/dakika)
             base_interval = random.randint(settings["min_interval"], settings["max_interval"])
         else:  # Sakin grup (0.5> mesaj/dakika)
-            base_interval = random.randint(600, 1200)  # 10-20 dakika
+            base_interval = 900  # 15 dakika
         
         # Spam frequency ayarına göre modifikasyon
         frequency_multipliers = {
@@ -163,7 +164,7 @@ class AdaptiveSpamScheduler:
         
         return True, "OK"
     
-    def mark_spam_sent(self, group_id: int, bot_user_id: int):
+    def mark_spam_sent(self, group_id: int, bot_user_id: int) -> None:
         """Spam gönderildiğini işaretle"""
         current_time = time.time()
         self.last_spam_times[group_id] = current_time
@@ -171,7 +172,7 @@ class AdaptiveSpamScheduler:
         # Bot'un mesajını da grup aktivitesine ekle
         self.update_group_activity(group_id, bot_user_id)
     
-    def ban_group(self, group_id: int):
+    def ban_group(self, group_id: int) -> None:
         """Grubu banla"""
         self.banned_groups.add(group_id)
     
@@ -189,7 +190,7 @@ class AdaptiveSpamScheduler:
             "message_count": message_count
         }
 
-async def adaptive_spam_loop(client, username: str, profile: dict):
+async def adaptive_spam_loop(client: TelegramClient, username: str, profile: dict) -> None:
     """
     Adaptif spam döngüsü - tüm system botları için
     """
@@ -299,7 +300,7 @@ async def adaptive_spam_loop(client, username: str, profile: dict):
         await asyncio.sleep(next_wait)
 
 # Grup mesaj listener'ı - gerçek zamanlı aktivite takibi
-async def setup_group_activity_listener(client, username: str, scheduler: AdaptiveSpamScheduler):
+async def setup_group_activity_listener(client: TelegramClient, username: str, scheduler: AdaptiveSpamScheduler) -> None:
     """Grup aktivitesini gerçek zamanlı takip et"""
     from telethon import events
     
@@ -310,7 +311,7 @@ async def setup_group_activity_listener(client, username: str, scheduler: Adapti
         return
     
     @client.on(events.NewMessage(chats=None))
-    async def group_activity_handler(event):
+    async def group_activity_handler(event: Any) -> None:
         if not event.is_group:
             return
         
@@ -324,7 +325,7 @@ async def setup_group_activity_listener(client, username: str, scheduler: Adapti
     
     log_event(username, "👂 Grup aktivite listener başlatıldı")
 
-async def start_adaptive_spam(client, username: str, profile: dict):
+async def start_adaptive_spam(client: TelegramClient, username: str, profile: dict) -> None:
     """Adaptif spam sistemini başlatır"""
     settings = AdaptiveSpamScheduler().get_bot_settings(profile)
     

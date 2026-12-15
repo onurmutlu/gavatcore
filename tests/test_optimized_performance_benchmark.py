@@ -12,7 +12,7 @@ cProfile analizi sonucunda tespit edilen bottleneck'lerin
 
 import time
 import json
-from optimized_performance_functions import run_performance_benchmark
+from scripts.performance.optimized_performance_functions import run_performance_benchmark
 
 def main():
     print('\n🚀 GAVATCore Performance Optimization Final Report')
@@ -72,4 +72,4 @@ def main():
     print('='*70)
 
 if __name__ == "__main__":
-    main() 
+    main()

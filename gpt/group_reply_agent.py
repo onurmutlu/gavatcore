@@ -8,7 +8,7 @@ from gpt.gpt_call import gpt_call
 from utilities.log_utils import log_event
 
 class GroupReplyAgent:
-    def __init__(self):
+    def __init__(self) -> None:
         self.mention_patterns = [
             r'@(\w+)',  # @username
             r'(\w+)\s+(gel|gelsene|neredesin|burada\s*mı)',  # "username gel" gibi
@@ -97,7 +97,7 @@ class GroupReplyAgent:
         
         # En yüksek skora sahip bağlamı döndür
         if context_scores:
-            best_context = max(context_scores, key=context_scores.get)
+            best_context = max(context_scores, key=lambda k: context_scores[k])
             if context_scores[best_context] > 0:
                 return best_context
         

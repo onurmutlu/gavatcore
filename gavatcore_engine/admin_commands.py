@@ -285,4 +285,6 @@ class AdminCommandHandler(LoggerMixin):
 
 
 # Global admin command handler
-admin_handler = AdminCommandHandler() 
+admin_handler = AdminCommandHandler()
+# Historical import name retained for older integrations.
+admin_commands = admin_handler

@@ -125,16 +125,34 @@ class GPTSystem:
 
     async def generate(self, prompt: str, context: dict = None) -> str:
         """Prompt ile içerik üretir (context opsiyonel)."""
+        messages = []
         try:
-            messages = []
             if context and isinstance(context, dict):
                 # Context'i sistem mesajı olarak ekle
                 messages.append({"role": "system", "content": str(context)})
             messages.append({"role": "user", "content": prompt})
             
-            # OpenAI istemcisi
+            # API anahtarını kontrol et
             if not self.api_key:
+                self.api_key = os.getenv('OPENAI_API_KEY')
+                
+            # Grok desteği (OpenAI anahtarı yoksa kontrol et)
+            if not self.api_key:
+                try:
+                    from services.ai.grok_client import GrokClient
+                    grok = GrokClient()
+                    if grok.is_configured:
+                        grok_reply = await grok.generate_chat_reply(
+                            messages=messages,
+                            max_tokens=self.max_tokens,
+                            temperature=self.temperature
+                        )
+                        if grok_reply:
+                            return grok_reply
+                except Exception as grok_err:
+                    print(f"Grok generate error: {grok_err}")
                 return "❌ API anahtarı bulunamadı!"
+
             client = openai.OpenAI(api_key=self.api_key)
             response = client.chat.completions.create(
                 model=self.model,
@@ -144,5 +162,23 @@ class GPTSystem:
             )
             return response.choices[0].message.content
         except Exception as e:
+            # OpenAI hata verirse Grok fallback dene
+            try:
+                from services.ai.grok_client import GrokClient
+                grok = GrokClient()
+                if grok.is_configured:
+                    grok_reply = await grok.generate_chat_reply(
+                        messages=messages,
+                        max_tokens=self.max_tokens,
+                        temperature=self.temperature
+                    )
+                    if grok_reply:
+                        return grok_reply
+            except Exception:
+                pass
             print(f"GPT generate error: {e}")
-            return f"❌ GPT generate error: {e}" 
+            return f"❌ GPT generate error: {e}"
+
+    async def get_response(self, prompt: str, context: dict = None) -> str:
+        """Kullanıcı sorusu veya prompt için yanıt üretir."""
+        return await self.generate(prompt, context) 

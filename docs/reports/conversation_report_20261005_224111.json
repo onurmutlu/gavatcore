@@ -1,0 +1,104 @@
+{
+  "overall": {
+    "total_conversations": 3,
+    "total_sent": 4,
+    "total_replies": 4,
+    "reply_rate_percent": 100.0,
+    "avg_latency_seconds": 127.8,
+    "total_dm_conversions": 0,
+    "avg_engagement_score": 3.33,
+    "avg_ban_risk_score": 0.0,
+    "is_peak_hours": true,
+    "is_avoid_hours": false
+  },
+  "category_performance": [
+    {
+      "category": "grup_aktivitesi",
+      "sent_count": 2,
+      "replies": 2,
+      "reply_rate": 100.0,
+      "dm_conversions": 0,
+      "avg_engagement": 5.0,
+      "ban_risk": 0.0
+    },
+    {
+      "category": "pozitif_enerji",
+      "sent_count": 2,
+      "replies": 2,
+      "reply_rate": 100.0,
+      "dm_conversions": 0,
+      "avg_engagement": 2.5,
+      "ban_risk": 0.0
+    }
+  ],
+  "persona_performance": [
+    {
+      "persona": "xxxgeisha",
+      "sent_count": 2,
+      "replies": 2,
+      "reply_rate": 100.0,
+      "dm_conversions": 0,
+      "avg_engagement": 5.0
+    },
+    {
+      "persona": "yayincilara",
+      "sent_count": 1,
+      "replies": 1,
+      "reply_rate": 100.0,
+      "dm_conversions": 0,
+      "avg_engagement": 2.5
+    },
+    {
+      "persona": "babagavat",
+      "sent_count": 1,
+      "replies": 1,
+      "reply_rate": 100.0,
+      "dm_conversions": 0,
+      "avg_engagement": 2.5
+    }
+  ],
+  "top_starters": [
+    {
+      "content": "Etkinlik yapıyor muyuz? 🎉",
+      "category": "grup_aktivitesi",
+      "persona": "xxxgeisha",
+      "reply_count": 2,
+      "dm_conversions": 0,
+      "engagement_score": 5.0
+    },
+    {
+      "content": "Güzel bir gün dilerim! ✨",
+      "category": "pozitif_enerji",
+      "persona": "babagavat",
+      "reply_count": 1,
+      "dm_conversions": 0,
+      "engagement_score": 2.5
+    },
+    {
+      "content": "Güzel bir gün dilerim! ✨",
+      "category": "pozitif_enerji",
+      "persona": "yayincilara",
+      "reply_count": 1,
+      "dm_conversions": 0,
+      "engagement_score": 2.5
+    }
+  ],
+  "top_groups": [
+    {
+      "group_name": "İstanbul Gece Hayatı",
+      "conversation_count": 2,
+      "engagement_level": "high"
+    },
+    {
+      "group_name": "Gençlik Sohbet",
+      "conversation_count": 1,
+      "engagement_level": "high"
+    },
+    {
+      "group_name": "Sohbet & Muhabbet VIP",
+      "conversation_count": 1,
+      "engagement_level": "high"
+    }
+  ],
+  "timestamp": "2026-10-05T22:41:11.050603"
+}

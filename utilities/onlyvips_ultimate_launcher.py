@@ -67,7 +67,7 @@ class OnlyVipsUltimateLauncher:
         except Exception as e:
             logger.error(f"❌ Monitoring system error: {e}")
     
-    async def start_conversation_system(self):
+    async def start_conversation_system(self) -> None:
         """🤖 Conversation sistemini başlat"""
         try:
             print("🤖 OnlyVips Conversation System başlatılıyor...")

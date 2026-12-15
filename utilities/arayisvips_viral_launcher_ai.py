@@ -12,13 +12,11 @@ import time
 import random
 from datetime import datetime, timedelta
 from telethon import TelegramClient, events
+from telethon.tl.types import User
 from telethon.errors import FloodWaitError, UserBannedInChannelError, ChatWriteForbiddenError
+from typing import Any, cast
 from ai_message_optimizer import AIMessageOptimizer
 import sqlite3
-import os
-from dotenv import load_dotenv
-
-load_dotenv()
 
 class AIViralLauncher:
     def __init__(self):
@@ -183,8 +181,10 @@ class AIViralLauncher:
                 if dm_sent >= max_dm_per_session:  # Session DM limiti
                     break
                     
-                if user.bot or user.deleted:
+                if getattr(user, 'bot', False) or getattr(user, 'deleted', False):
                     continue
+                
+                target_user_name = getattr(user, 'first_name', None) or getattr(user, 'username', None) or str(getattr(user, 'id', 'Bilinmeyen'))
                 
                 try:
                     # AI optimize edilmiş DM mesajı
@@ -192,7 +192,7 @@ class AIViralLauncher:
                     
                     await client.send_message(user, dm_message)
                     
-                    print(f"  📩 DM gönderildi: {user.first_name}")
+                    print(f"  📩 DM gönderildi: {target_user_name}")
                     
                     # Engagement kaydı
                     self.record_message_engagement(dm_message, "dm")
@@ -206,7 +206,7 @@ class AIViralLauncher:
                     await asyncio.sleep(random.uniform(60, 120))
                     
                 except Exception as e:
-                    print(f"  ❌ DM hatası {user.first_name}: {e}")
+                    print(f"  ❌ DM hatası {target_user_name}: {e}")
                     continue
             
             return dm_sent
@@ -325,18 +325,27 @@ class AIViralLauncher:
         
         try:
             # Telegram client oluştur
-            client = TelegramClient(session_file, api_id=int(os.environ["ARAYISVIPS_API_ID"]), api_hash=os.environ["ARAYISVIPS_API_HASH"])
-            await client.start()
+            client = TelegramClient(session_file, api_id=29943673, api_hash="c5d8076c4d6d9d6e8b8b8b8b8b8b8b8b")
+            await cast(Any, client.start)()
             
             # Bot bilgilerini al
             me = await client.get_me()
-            print(f"✅ {me.first_name} ({me.username}) AI modu aktif")
+            if me and not isinstance(me, User):
+                try:
+                    me = await client.get_entity(me)
+                except Exception:
+                    pass
+            
+            bot_display_name = (getattr(me, 'first_name', None) or bot_name) if me else bot_name
+            bot_username = getattr(me, 'username', None) if me else None
+            username_display = f"@{bot_username}" if bot_username else "—"
+            print(f"✅ {bot_display_name} ({username_display}) AI modu aktif")
             
             # Grupları al
             dialogs = await client.get_dialogs()
             groups = [d.entity for d in dialogs if hasattr(d.entity, 'megagroup') and d.entity.megagroup]
             
-            print(f"  📊 {me.first_name} toplam grup: {len(groups)}")
+            print(f"  📊 {bot_display_name} toplam grup: {len(groups)}")
             
             # AI spam kampanyası
             sent, success = await self.smart_spam_campaign(client, bot_name, groups)
@@ -345,14 +354,14 @@ class AIViralLauncher:
             dm_sent = await self.ai_dm_campaign(client, bot_name)
             
             # Performance kaydı
-            self.performance_data['bot_performance'][me.first_name] = {
+            self.performance_data['bot_performance'][bot_display_name] = {
                 'spam_sent': sent,
                 'invites_sent': dm_sent,
                 'dm_conversations': 0,
                 'start_time': time.time()
             }
             
-            print(f"✅ {me.first_name} AI kampanya turu: {sent} spam, {dm_sent} DM")
+            print(f"✅ {bot_display_name} AI kampanya turu: {sent} spam, {dm_sent} DM")
             
             await client.disconnect()
             

@@ -1,5 +1,3 @@
-from infrastructure.config.logger import get_logger
-
 # ===============================================================
 #   adminbot/dispatcher.py  ✦  GAVATCORE ADMIN BOT DISPATCHER
 # ---------------------------------------------------------------
@@ -18,8 +16,15 @@ from infrastructure.config.logger import get_logger
 #   Son güncelleme: 2025-05-24
 # ===============================================================
 
+import sys
 import os
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
 import logging
+from typing import Literal, Optional, overload
 from dotenv import load_dotenv
 from telethon import TelegramClient, events
 from adminbot.commands import handle_admin_command
@@ -35,7 +40,7 @@ from handlers.inline_handler import inline_handler
 from handlers.customer_onboarding import customer_onboarding, CUSTOMER_ONBOARDING_STATE
 
 # -------- CUSTOMER ONBOARDING TEXT HANDLER --------
-async def handle_customer_onboarding_text(event, customer_state):
+async def handle_customer_onboarding_text(event: events.NewMessage.Event, customer_state: dict) -> None:
     """Müşteri onboarding text mesajlarını işler"""
     user_id = event.sender_id
     step = customer_state.get("step")
@@ -57,7 +62,16 @@ async def handle_customer_onboarding_text(event, customer_state):
 # -------- LOGGING & ENV GUARD --------
 logger = logging.getLogger("gavatcore.adminbot.dispatcher")
 
-def get_env_var(name, required=True, default=None):
+@overload
+def get_env_var(name: str, required: Literal[True] = ..., default: Optional[str] = ...) -> str: ...
+
+@overload
+def get_env_var(name: str, required: Literal[False], default: Optional[str] = ...) -> Optional[str]: ...
+
+@overload
+def get_env_var(name: str, required: bool = ..., default: Optional[str] = ...) -> Optional[str]: ...
+
+def get_env_var(name: str, required: bool = True, default: Optional[str] = None) -> Optional[str]:
     val = os.getenv(name, default)
     if required and not val:
         logger.critical(f"❌ ENV ERROR: {name} bulunamadı! Admin bot başlatılamaz.")
@@ -65,9 +79,9 @@ def get_env_var(name, required=True, default=None):
     return val
 
 # Global admin_bot değişkeni
-admin_bot = None
+admin_bot: Optional[TelegramClient] = None
 
-def setup_admin_bot():
+def setup_admin_bot() -> TelegramClient:
     """AdminBot'u başlatır ve event handler'ları ekler"""
     global admin_bot
     
@@ -86,25 +100,26 @@ def setup_admin_bot():
     try:
         # Farklı session dosyası adı kullan
         session_name = 'adminbot_main'
-        admin_bot = TelegramClient(session_name, API_ID, API_HASH)
+        client = TelegramClient(session_name, API_ID, API_HASH)
+        admin_bot = client
         logger.info(f"AdminBot TelegramClient oluşturuldu: {session_name}.session")
     except Exception as e:
         logger.critical(f"Admin bot oluşturulurken hata: {e}")
         raise
 
     # -------- ADMIN COMMAND HANDLER --------
-    @admin_bot.on(events.NewMessage(pattern=r"^/"))
-    async def admin_command_handler(event):
+    @client.on(events.NewMessage(pattern=r"^/"))
+    async def admin_command_handler(event: events.NewMessage.Event) -> None:
         try:
             if event.is_private:
-                await handle_admin_command(admin_bot, event)
+                await handle_admin_command(client, event)
         except Exception as e:
             logger.error(f"Admin komutunda hata: {e}")
             await event.respond("⚠️ Admin komutu çalıştırılırken hata oluştu.")
 
     # -------- USER/SERVICE COMMAND HANDLER --------
-    @admin_bot.on(events.NewMessage(incoming=True))
-    async def universal_private_handler(event):
+    @client.on(events.NewMessage(incoming=True))
+    async def universal_private_handler(event: events.NewMessage.Event) -> None:
         try:
             if event.is_private:
                 # State kontrolü - VIP mesajı veya Papara bilgisi bekleniyor mu?
@@ -179,8 +194,8 @@ def setup_admin_bot():
             await event.respond("⚠️ Komut işlenirken hata oluştu.")
 
     # -------- INLINE CALLBACK HANDLER --------
-    @admin_bot.on(events.CallbackQuery)
-    async def callback_query_handler(event):
+    @client.on(events.CallbackQuery)
+    async def callback_query_handler(event: events.CallbackQuery.Event) -> None:
         try:
             await inline_handler(event)
         except Exception as e:
@@ -188,29 +203,31 @@ def setup_admin_bot():
             await event.answer("⚠️ Inline callback işlenirken hata oluştu.", alert=True)
 
     # -------- ONBOARDING ENTRY --------
-    @admin_bot.on(events.NewMessage(pattern=r"^/basla$"))
-    async def onboarding_entry(event):
+    @client.on(events.NewMessage(pattern=r"^/basla$"))
+    async def onboarding_entry(event: events.NewMessage.Event) -> None:
         try:
             if event.is_private:
-                await start_onboarding(admin_bot, event)
+                await start_onboarding(client, event)
         except Exception as e:
             logger.error(f"Onboarding başlatılırken hata: {e}")
             await event.respond("⚠️ Onboarding başlatılamadı.")
 
+    return client
+
 # -------- BOT STARTER --------
-def start_dispatcher():
+def start_dispatcher() -> None:
     try:
         # AdminBot'u kur
-        setup_admin_bot()
+        client = setup_admin_bot()
         
         print("🤖 AdminBot aktif! Tüm komutlar ve onboarding başlatıldı.")
         logger.info("AdminBot dispatcher başlatıldı.")
-        admin_bot.run_until_disconnected()
+        client.run_until_disconnected()
     except Exception as e:
         logger.critical(f"Admin bot başlatılamadı: {e}")
         raise
 
-async def start_dispatcher_async():
+async def start_dispatcher_async() -> None:
     """Async version for single process operation"""
     global admin_bot
     
@@ -238,7 +255,7 @@ async def start_dispatcher_async():
 
     # Event handler'ları ekle (setup_admin_bot'taki aynı handler'lar)
     @admin_bot.on(events.NewMessage(pattern=r"^/"))
-    async def admin_command_handler(event):
+    async def admin_command_handler(event: events.NewMessage.Event) -> None:
         try:
             if event.is_private:
                 await handle_admin_command(admin_bot, event)
@@ -247,7 +264,7 @@ async def start_dispatcher_async():
             await event.respond("⚠️ Admin komutu çalıştırılırken hata oluştu.")
 
     @admin_bot.on(events.NewMessage(incoming=True))
-    async def universal_private_handler(event):
+    async def universal_private_handler(event: events.NewMessage.Event) -> None:
         try:
             if event.is_private:
                 # State kontrolü - VIP mesajı veya Papara bilgisi bekleniyor mu?
@@ -322,7 +339,7 @@ async def start_dispatcher_async():
             await event.respond("⚠️ Komut işlenirken hata oluştu.")
 
     @admin_bot.on(events.CallbackQuery)
-    async def callback_query_handler(event):
+    async def callback_query_handler(event: events.CallbackQuery.Event) -> None:
         try:
             await inline_handler(event)
         except Exception as e:
@@ -330,7 +347,7 @@ async def start_dispatcher_async():
             await event.answer("⚠️ Inline callback işlenirken hata oluştu.", alert=True)
 
     @admin_bot.on(events.NewMessage(pattern=r"^/basla$"))
-    async def onboarding_entry(event):
+    async def onboarding_entry(event: events.NewMessage.Event) -> None:
         try:
             if event.is_private:
                 await start_onboarding(admin_bot, event)

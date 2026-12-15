@@ -47,6 +47,8 @@ active_connections = Gauge('active_connections', 'Number of active connections')
 
 logger = structlog.get_logger("ultimate.extreme")
 
+celery_app = Celery("ultimate_extreme", broker=os.getenv("CELERY_BROKER_URL", "redis://localhost:6379/0"))
+
 class UltimateExtremeInfrastructure:
     """💀 GERÇEK EXTREME - TEKNOLOJİK SINIRLAR YOK! 💀"""
     
@@ -96,10 +98,16 @@ class UltimateExtremeInfrastructure:
         """🧠 OpenAI GPT-4o setup"""
         api_key = os.getenv("OPENAI_API_KEY")
         if not api_key:
-            raise Exception("❌ OPENAI_API_KEY YOK!")
+            logger.warning("⚠️ OPENAI_API_KEY not found! OpenAI features will be disabled.")
+            self.openai_client = None
+            return
         
-        self.openai_client = openai.OpenAI(api_key=api_key)
-        print("🔥 GPT-4o EXTREME TURBO READY!")
+        try:
+            self.openai_client = openai.OpenAI(api_key=api_key)
+            print("🔥 GPT-4o EXTREME TURBO READY!")
+        except Exception as e:
+            logger.error(f"❌ OpenAI setup error: {e}")
+            self.openai_client = None
     
     async def initialize_databases(self):
         """🗄️ Tüm veritabanlarını başlat"""
@@ -172,11 +180,11 @@ class UltimateExtremeInfrastructure:
             
             # Redis
             print("   🔴 Redis connecting...")
-            self.redis = await aioredis.create_redis_pool(
+            self.redis = aioredis.from_url(
                 'redis://localhost:6379',
                 encoding='utf-8',
-                minsize=5,
-                maxsize=10
+                decode_responses=True,
+                max_connections=10
             )
             
             print("   ✅ Redis ready!")
@@ -189,6 +197,10 @@ class UltimateExtremeInfrastructure:
     
     async def load_bot_sessions(self):
         """🤖 Bot session'larını PostgreSQL'den yükle"""
+        if not self.pg_pool:
+            logger.error("❌ PostgreSQL pool is not initialized. Make sure initialize_databases() completed successfully.")
+            return
+        
         try:
             print("🤖 LOADING BOT SESSIONS FROM POSTGRESQL...")
             
@@ -272,6 +284,10 @@ class UltimateExtremeInfrastructure:
     
     async def discover_and_prioritize_targets(self):
         """🎯 Hedefleri keşfet ve PostgreSQL'de önceliklendir"""
+        if not self.pg_pool:
+            logger.error("❌ PostgreSQL pool is not initialized.")
+            return
+            
         try:
             print("🔍 DISCOVERING TARGETS WITH AI PRIORITIZATION...")
             
@@ -328,16 +344,17 @@ class UltimateExtremeInfrastructure:
                 print(f"🎯 {len(top_targets)} HIGH-PRIORITY TARGETS IDENTIFIED!")
                 
                 # Redis'e cache'le
-                for target in top_targets[:10]:
-                    await self.redis.hset(
-                        f"target:{target['id']}", 
-                        mapping={
-                            'name': target['name'],
-                            'priority': str(target['priority']),
-                            'members': str(target['members'])
-                        }
-                    )
-                    print(f"   🎯 {target['name']} (Priority: {target['priority']}, Members: {target['members']})")
+                if self.redis:
+                    for target in top_targets[:10]:
+                        await self.redis.hset(
+                            f"target:{target['id']}", 
+                            mapping={
+                                'name': target['name'],
+                                'priority': str(target['priority']),
+                                'members': str(target['members'])
+                            }
+                        )
+                        print(f"   🎯 {target['name']} (Priority: {target['priority']}, Members: {target['members']})")
             
         except Exception as e:
             logger.error(f"❌ Target discovery error: {e}")
@@ -380,7 +397,7 @@ Sadece sayı döndür (0-100).
     
     # Celery Tasks
     @staticmethod
-    @Celery.task
+    @celery_app.task
     def generate_extreme_message_task(target_info, personality):
         """Celery task for message generation"""
         # Bu Celery worker'da çalışacak
@@ -388,7 +405,7 @@ Sadece sayı döndür (0-100).
     
     async def setup_websocket_server(self):
         """🔌 WebSocket server for real-time monitoring"""
-        async def handle_client(websocket, path):
+        async def handle_client(websocket):
             self.connected_clients.add(websocket)
             active_connections.inc()
             try:
@@ -431,6 +448,10 @@ Sadece sayı döndür (0-100).
     
     async def run_extreme_mode(self):
         """🚀 EXTREME MODE with full infrastructure"""
+        if not self.pg_pool:
+            logger.error("❌ PostgreSQL pool is not initialized. Cannot run extreme mode.")
+            return
+            
         try:
             # Start Prometheus metrics server
             start_http_server(8000)
@@ -460,13 +481,15 @@ Sadece sayı döndür (0-100).
                         try:
                             # Redis'den cache kontrol
                             cache_key = f"sent:{bot_data['id']}:{target['id']}"
-                            if await self.redis.exists(cache_key):
+                            if self.redis and await self.redis.exists(cache_key):
                                 continue
                             
                             # MongoDB'den conversation history al
-                            history = await self.mongo_db.conversations.find({
-                                "target_id": target['id']
-                            }).sort("timestamp", -1).limit(10).to_list(10)
+                            history = []
+                            if self.mongo_db:
+                                history = await self.mongo_db.conversations.find({
+                                    "target_id": target['id']
+                                }).sort("timestamp", -1).limit(10).to_list(10)
                             
                             # GPT-4o ile mesaj oluştur
                             message = await self._generate_extreme_message_v2(
@@ -489,15 +512,17 @@ Sadece sayı döndür (0-100).
                                 ''', target['id'])
                             
                             # Redis cache
-                            await self.redis.setex(cache_key, 300, "1")  # 5 dakika
+                            if self.redis:
+                                await self.redis.setex(cache_key, 300, "1")  # 5 dakika
                             
                             # MongoDB analytics
-                            await self.mongo_db.analytics.insert_one({
-                                "bot_id": bot_data['id'],
-                                "target_id": target['id'],
-                                "message": message,
-                                "timestamp": datetime.now()
-                            })
+                            if self.mongo_db:
+                                await self.mongo_db.analytics.insert_one({
+                                    "bot_id": bot_data['id'],
+                                    "target_id": target['id'],
+                                    "message": message,
+                                    "timestamp": datetime.now()
+                                })
                             
                             # Metrics
                             message_counter.labels(
@@ -536,9 +561,13 @@ Sadece sayı döndür (0-100).
     async def _generate_extreme_message_v2(self, target, personality, history):
         """🧠 GPT-4o ile gelişmiş mesaj oluşturma"""
         try:
+            if not self.openai_client:
+                logger.error("❌ OpenAI client is not initialized. Please set OPENAI_API_KEY.")
+                return "Selam! 👋"
+            
             # MongoDB'den GPT cache kontrol
             prompt_hash = hash(f"{target['id']}:{personality['name']}")
-            cached = await self.mongo_db.gpt_cache.find_one({"prompt_hash": prompt_hash})
+            cached = await self.mongo_db.gpt_cache.find_one({"prompt_hash": prompt_hash}) if self.mongo_db else None
             
             if cached and (datetime.now() - cached['timestamp']).seconds < 3600:
                 return cached['response']
@@ -582,11 +611,12 @@ EXTREME KURALLAR:
             message = response.choices[0].message.content.strip()
             
             # Cache response
-            await self.mongo_db.gpt_cache.insert_one({
-                "prompt_hash": prompt_hash,
-                "response": message,
-                "timestamp": datetime.now()
-            })
+            if self.mongo_db:
+                await self.mongo_db.gpt_cache.insert_one({
+                    "prompt_hash": prompt_hash,
+                    "response": message,
+                    "timestamp": datetime.now()
+                })
             
             return message
             
@@ -609,8 +639,7 @@ EXTREME KURALLAR:
                 await self.pg_pool.close()
             
             if self.redis:
-                self.redis.close()
-                await self.redis.wait_closed()
+                await self.redis.close()
             
             if self.websocket_server:
                 self.websocket_server.close()

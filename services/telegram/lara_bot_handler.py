@@ -21,8 +21,9 @@ import random
 import time
 import hashlib
 from datetime import datetime, timedelta
-from typing import Dict, Any, Optional, List, Tuple
+from typing import Dict, Any, Optional, List, Tuple, cast
 import structlog
+from telethon import TelegramClient
 
 # Core imports
 from core.advanced_ai_manager import advanced_ai_manager, AITaskType, AIPriority
@@ -36,11 +37,11 @@ from core.behavioral_psychological_engine import (
 )
 from utilities.log_utils import log_event
 try:
-    from core.analytics_logger import log_analytics
+    from core.analytics_logger import log_character_event
 except ImportError:
     # Fallback fonksiyon
-    def log_analytics(source: str, event: str, data: dict = None):
-        log_event(source, f"{event}: {data}")
+    def log_character_event(character_id: str, event_type: str, metadata: Optional[Dict[str, Any]] = None) -> None:
+        log_event(character_id, f"{event_type}: {metadata}")
 
 # GAVATCore imports
 from gpt.prompts.larabot_prompt import LaraPromptUtils, LARA_SYSTEM_PROMPT
@@ -93,7 +94,7 @@ class LaraConfig:
 # Kullanıcı konuşma durumları
 lara_conversations: Dict[int, Dict[str, Any]] = {}
 
-def clear_conversation_history():
+def clear_conversation_history() -> None:
     """Konuşma geçmişini temizle (restart için)"""
     global lara_conversations
     lara_conversations.clear()
@@ -113,7 +114,7 @@ def get_conversation_state(user_id: int) -> Dict[str, Any]:
         }
     return lara_conversations[user_id]
 
-def update_conversation_state(user_id: int, **kwargs):
+def update_conversation_state(user_id: int, **kwargs: Any) -> None:
     """Konuşma durumunu güncelle"""
     state = get_conversation_state(user_id)
     state.update(kwargs)
@@ -147,15 +148,24 @@ async def generate_lara_response(
         import openai
         import os
         
-        # OpenAI API key kontrolü
-        api_key = os.getenv('OPENAI_API_KEY')
+        # AI API key kontrolü (xAI / Grok öncelikli)
+        xai_key = os.getenv("XAI_API_KEY", "").strip()
+        provider = os.getenv("AI_PROVIDER", "").lower().strip()
+        openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+
+        is_xai = bool(xai_key and (provider == "xai" or not openai_key))
+        api_key = xai_key if is_xai else (openai_key or xai_key)
+
         if not api_key:
-            logger.warning("OpenAI API key bulunamadı, fallback yanıt kullanılıyor")
+            logger.warning("API key bulunamadı (xAI veya OpenAI), fallback yanıt kullanılıyor")
             return get_fallback_response(conversation_state)
         
-        # OpenAI client (yeni syntax)
+        # AI client (xAI veya OpenAI)
         from openai import OpenAI
-        client = OpenAI(api_key=api_key)
+        client_kwargs = {"api_key": api_key}
+        if is_xai:
+            client_kwargs["base_url"] = os.getenv("XAI_BASE_URL", "https://api.x.ai/v1")
+        client = OpenAI(**client_kwargs)
         
         # Konuşma geçmişi hazırla
         context_messages = conversation_state.get("conversation_context", [])
@@ -186,18 +196,32 @@ async def generate_lara_response(
         # Yeni kullanıcı mesajı
         messages.append({"role": "user", "content": message})
         
-        # OpenAI API çağrısı - GPT-4 ile güçlü parametreler
+        # API çağrısı
+        model = (
+            os.getenv("XAI_MODEL", "grok-4.6")
+            if is_xai
+            else os.getenv("OPENAI_MODEL", "gpt-4o")
+        )
+        req_params: Dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "max_tokens": 250,
+            "temperature": 0.9,
+        }
+        if is_xai:
+            reasoning = os.getenv("XAI_REASONING_EFFORT", "low")
+            if reasoning:
+                req_params["reasoning_effort"] = reasoning
+        else:
+            req_params.update({
+                "presence_penalty": 0.8,
+                "frequency_penalty": 0.8,
+                "top_p": 0.95,
+            })
+
         response = await asyncio.get_event_loop().run_in_executor(
             None,
-            lambda: client.chat.completions.create(
-                model="gpt-4o",  # En güçlü model
-                messages=messages,
-                max_tokens=250,  # Daha uzun yanıtlar
-                temperature=0.9,  # Daha yaratıcı
-                presence_penalty=0.8,  # Tekrarları güçlü önle
-                frequency_penalty=0.8,  # Kelime tekrarını güçlü önle
-                top_p=0.95  # Daha geniş yanıt alanı
-            )
+            lambda: cast(Any, client.chat.completions.create)(**req_params)
         )
         
         if response and response.choices:
@@ -533,7 +557,7 @@ async def analyze_user_with_advanced_engine(user_id: int) -> str:
         logger.error(f"❌ Advanced behavioral analysis hatası: {e}")
         return ""
 
-async def handle_lara_dm(client, sender, message_text: str) -> bool:
+async def handle_lara_dm(client: TelegramClient, sender: Any, message_text: str) -> bool:
     """
     Lara bot için DM mesajlarını işle
     
@@ -630,7 +654,7 @@ async def handle_lara_dm(client, sender, message_text: str) -> bool:
         )
         
         # Analytics log
-        log_analytics("lara_bot", "dm_response_sent", {
+        log_character_event("lara_bot", "dm_response_sent", {
             "user_id": user_id,
             "user_name": user_name,
             "message_length": len(message_text),
@@ -647,7 +671,7 @@ async def handle_lara_dm(client, sender, message_text: str) -> bool:
         logger.error(f"Lara DM handler error: {e}")
         return False
 
-async def handle_lara_group_message(client, event, username: str) -> bool:
+async def handle_lara_group_message(client: TelegramClient, event: Any, username: str) -> bool:
     """
     Lara bot için grup mesajlarını işle (mention/reply durumunda)
     
@@ -698,7 +722,7 @@ async def handle_lara_group_message(client, event, username: str) -> bool:
         await event.reply(response)
         
         # Analytics
-        log_analytics("lara_bot", "group_mention_response", {
+        log_character_event("lara_bot", "group_mention_response", {
             "chat_id": event.chat_id,
             "user_id": sender.id,
             "user_name": user_name,
@@ -717,12 +741,12 @@ async def handle_lara_group_message(client, event, username: str) -> bool:
 
 def get_lara_stats() -> Dict[str, Any]:
     """Lara bot istatistiklerini getir"""
-    stats = {
+    stats: Dict[str, Any] = {
         "total_conversations": len(lara_conversations),
         "active_conversations": 0,
         "high_interest_users": 0,
         "payment_inquiries": 0,
-        "average_message_count": 0
+        "average_message_count": 0.0
     }
     
     if lara_conversations:

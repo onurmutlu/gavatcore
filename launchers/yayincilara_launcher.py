@@ -13,9 +13,20 @@ try:
     with open("data/personas/yayincilara.json", 'r', encoding='utf-8') as f:
         persona = json.load(f)
     
-    phone = persona.get('phone', '+905382617727')
-    # Use bot name for session file
-    session_path = "sessions/yayincilara.session"
+    phone = persona.get('phone', '+15157448533')
+    clean_phone = phone.replace('+', '').replace(' ', '').replace('-', '')
+    session_candidates = [
+        f"sessions/_{clean_phone}.session",
+        "sessions/yayincilaraniz.session",
+        "sessions/yayincilara.session"
+    ]
+    session_path = None
+    for cand in session_candidates:
+        if os.path.exists(cand):
+            session_path = cand
+            break
+    if not session_path:
+        session_path = f"sessions/_{clean_phone}.session"
     
     print("📱 Using session: " + session_path)
     

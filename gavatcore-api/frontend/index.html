@@ -5,7 +5,6 @@
   <meta name="theme-color" content="#112d29"><title>GavatCore · Kontrol paneli</title>
   <link rel="icon" href="data:,"><link rel="stylesheet" href="./styles.css">
   <script type="module" src="./app.js"></script>
-  <link rel="stylesheet" href="./paid-media.css"><script type="module" src="./paid-media.js"></script>
 </head>
 <body>
   <div id="preview" class="preview" hidden>YEREL ÖNİZLEME · Örnek bot kayıtları, gerçek yerel veritabanı. Telegram bağlantısı yok.</div>
@@ -33,12 +32,13 @@
     <aside class="sidebar">
       <a class="brand" href="./"><span class="brand-mark">G</span> GavatCore</a>
       <p class="nav-caption">ÇALIŞMA ALANI</p>
-      <a class="nav-link selected" href="#bots" aria-current="page"><span aria-hidden="true">▦</span> Bot yönetimi <span class="nav-arrow">↗</span></a>
-      <a class="nav-link" href="#paid-media">⭐ Premium İçerik Studio</a><div class="sidebar-bottom"><span class="avatar" id="avatar">G</span><div><strong id="account-name"></strong><small>Panel hesabı</small></div><button id="logout" class="icon-button" aria-label="Çıkış yap" title="Çıkış yap">↪</button></div>
+      <a class="nav-link selected" id="nav-bots" href="#bots" aria-current="page"><span aria-hidden="true">▦</span> Bot yönetimi <span class="nav-arrow">↗</span></a>
+      <a class="nav-link" id="nav-leads" href="#leads"><span aria-hidden="true">💃</span> Şovcu Satış Agent'ı <span class="nav-arrow">↗</span></a>
+      <div class="sidebar-bottom"><span class="avatar" id="avatar">G</span><div><strong id="account-name"></strong><small>Panel hesabı</small></div><button id="logout" class="icon-button" aria-label="Çıkış yap" title="Çıkış yap">↪</button></div>
     </aside>
     <main class="main-content" id="bots">
       <header class="topbar"><span>Çalışma alanı <span class="slash">/</span> <strong>Bot yönetimi</strong></span><span class="connection" id="connection">Bağlanıyor…</span></header>
-      <section class="page-heading"><div><p class="eyebrow">OPERASYONA GENEL BAKIŞ</p><h1>Bot yönetimi</h1><p class="muted">Botlarınızın son durumunu ve kayıtlı ayarlarını takip edin.</p></div><button id="refresh" class="secondary">↻ &nbsp; Yenile</button></section>
+      <section class="page-heading"><div><p class="eyebrow">OPERASYONA GENEL BAKIŞ</p><h1>Bot yönetimi</h1><p class="muted">Botlarınızın son durumunu ve kayıtlı ayarlarını takip edin.</p></div><div class="page-actions"><button id="open-create-dialog" class="primary" type="button">+ &nbsp; Yeni Bot Ekle</button><button id="refresh" class="secondary">↻ &nbsp; Yenile</button></div></section>
       <section class="stats" aria-label="Bot istatistikleri">
         <article><span>Toplam bot</span><strong id="total">—</strong><small>Hesabınıza bağlı kayıtlar</small></article>
         <article><span>Çevrimiçi</span><strong id="online">—</strong><small>Son kayıtlı bağlantı durumu</small></article>
@@ -53,28 +53,16 @@
         <div id="bot-list" class="bot-list"></div>
       </section>
       <div class="capability-note"><span aria-hidden="true">ⓘ</span><p id="capability-reason">Süreç yönetimi kontrol ediliyor…</p></div>
-      <section class="bot-section" id="paid-media">
-        <h2>⭐ Premium İçerik Studio</h2><p class="muted">Pilot kanal: @harikakanalim · Fotoğraf, video veya 1–10 öğelik albüm</p>
-        <label for="paid-key">Operatör anahtarı</label><input id="paid-key" type="password" autocomplete="off">
-        <button type="button" class="secondary" id="paid-check">Kanal yetkisini doğrula</button>
-        <p id="paid-live" class="muted">Canlı durum: doğrulanmadı</p>
-        <div id="paid-drop" class="paid-drop"><label for="paid-files">Medya yükle veya buraya sürükle</label><input id="paid-files" type="file" accept="image/jpeg,image/png,video/mp4" multiple><small>JPEG/PNG 10 MiB, MP4 20 MiB; albüm toplam 40 MiB.</small></div>
-        <div id="paid-previews" class="paid-grid"></div>
-        <button type="button" id="paid-library-refresh" class="secondary">Medya kütüphanesini aç / yenile</button><div id="paid-library" class="paid-grid"></div>
-        <form id="paid-form">
-          <label for="paid-items">Seçili medya (photo veya video + file_id / yükleme referansı)</label>
-          <textarea id="paid-items" required rows="4" placeholder="photo FILE_ID&#10;video FILE_ID"></textarea>
-          <label for="paid-stars">Stars fiyatı</label><input id="paid-stars" type="number" min="1" max="25000" step="1" required value="100">
-          <label for="paid-caption">Açıklama</label><textarea id="paid-caption" maxlength="1024" rows="3"></textarea>
-          <label for="paid-due">Yayın tarihi ve saati (cihazın yerel saati)</label><input id="paid-due" type="datetime-local" required>
-          <button id="paid-submit" class="primary" type="submit">Taslak kaydet</button>
-        </form>
-        <p id="paid-status" role="status" aria-live="polite"></p>
-        <h3>Yayın geçmişi</h3><p id="paid-metrics" class="muted">Yayın istatistikleri yüklenmedi.</p><button id="paid-refresh" class="secondary" type="button">Geçmişi yenile</button>
-        <ul id="paid-history"></ul>
-      </section>
       <footer class="page-footer"><span>GavatCore / Kontrol paneli</span><span>Veriler 30 saniyede bir yenilenir</span></footer>
     </main>
+    <main class="main-content" id="leads" hidden style="display: none; flex-direction: column; height: 100%; min-height: 100vh; padding: 0;">
+      <header class="topbar" style="background: rgba(17, 45, 41, 0.95); border-bottom: 1px solid rgba(255,255,255,0.08); padding: 12px 20px;">
+        <span>Çalışma alanı <span class="slash">/</span> <strong>💃 Şovcu Lead & Satış Agent'ı</strong></span>
+        <a href="/leads" target="_blank" style="margin-left: auto; font-size: 12px; padding: 6px 14px; border-radius: 6px; text-decoration: none; color: #fff; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.15);">Ayrı Sekmede Aç ↗</a>
+      </header>
+      <iframe id="leads-frame" src="/leads" style="width: 100%; flex: 1; border: none; min-height: calc(100vh - 54px);" title="Şovcu Satış Agent'ı"></iframe>
+    </main>
+
   </div>
   <dialog id="detail-dialog" aria-labelledby="detail-name">
     <div class="dialog-heading"><div><p class="eyebrow">BOT DETAYI</p><h2 id="detail-name"></h2></div><button id="close-detail" class="icon-button" aria-label="Detayı kapat">×</button></div>
@@ -89,7 +77,46 @@
       <p id="save-message" role="status" aria-live="polite"></p>
       <button id="save-settings" type="submit" class="primary">Ayarları kaydet</button>
     </form>
-    <div class="process-actions"><button class="secondary" disabled>Başlat</button><button class="secondary" disabled>Durdur</button><span class="help">Süreç yöneticisi bağlı değil.</span></div>
+    <div class="process-actions">
+      <button id="start-bot" class="primary" type="button">▶ &nbsp; Başlat</button>
+      <button id="stop-bot" class="secondary" type="button" disabled>⏹ &nbsp; Durdur</button>
+      <button id="delete-bot" class="danger-button" type="button">🗑️ &nbsp; Botu Sil</button>
+      <span id="process-message" class="help">Süreç yöneticisi hazır.</span>
+    </div>
+  </dialog>
+  <dialog id="create-dialog" aria-labelledby="create-title">
+    <div class="dialog-heading">
+      <div><p class="eyebrow">YENİ BOT</p><h2 id="create-title">Yeni Bot Ekle</h2></div>
+      <button id="close-create" class="icon-button" aria-label="Kapat">×</button>
+    </div>
+    <form id="create-form">
+      <label for="create-name">Bot Adı</label>
+      <input id="create-name" name="bot_name" placeholder="Örn: Baron, Lara VIP, Sistem Botu" required maxlength="50">
+      
+      <label for="create-personality">Kişilik / Rol</label>
+      <select id="create-personality" required>
+        <option value="baron" selected>Baron (Elit & Otoriter Karizma)</option>
+        <option value="yayincilara">Yayıncı Lara (Gaming & Samimi)</option>
+        <option value="xxxgeisha">XXX Geisha (Seductive & Akıllı)</option>
+        <option value="gawatbaba">GawatBaba (Sistem Yöneticisi & Admin)</option>
+      </select>
+      
+      <label for="create-phone">Telefon Numarası (Opsiyonel)</label>
+      <input id="create-phone" name="phone_number" placeholder="+905xxxxxxxxx">
+      
+      <label for="create-mode">Varsayılan Yanıt Modu</label>
+      <select id="create-mode">
+        <option value="hybrid" selected>Hibrit (AI + Şablon)</option>
+        <option value="gpt">GPT (Tam Otomatik)</option>
+        <option value="manualplus">Manuel Plus</option>
+        <option value="manual">Manuel</option>
+      </select>
+      
+      <p id="create-error" class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="create-submit" class="primary" type="submit">Botu Oluştur <span aria-hidden="true">↗</span></button>
+      </div>
+    </form>
   </dialog>
 </body>
 </html>

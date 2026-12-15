@@ -261,6 +261,7 @@ class BaronBotLauncher:
         interactive: bool = False,
         ignore_env: bool = False,
         reset_session: bool = False,
+        with_lara: bool = False,
     ):
         self.persona = _load_persona()
         self.display_name = self.persona.get("display_name", "Baron")
@@ -273,8 +274,10 @@ class BaronBotLauncher:
         self.interactive = interactive or _is_interactive()
         self.ignore_env = ignore_env
         self.reset_session = reset_session
+        self.with_lara = with_lara or os.getenv("BARON_WITH_LARA", "").lower() in ("1", "true", "yes")
 
         self.client: Optional[TelegramClient] = None
+        self.lara_launcher: Optional[Any] = None
         self.bot_username = self.persona.get("username", BOT_KEY)
         self.is_running = False
         self.started_at: Optional[datetime] = None
@@ -465,6 +468,7 @@ class BaronBotLauncher:
 
         me = await self.client.get_me()
         self.bot_username = me.username or self.bot_username
+        self.me_id = me.id
         self.me_info = {
             "id": me.id,
             "username": me.username,
@@ -485,8 +489,10 @@ class BaronBotLauncher:
         @self.client.on(events.NewMessage(incoming=True))
         async def message_handler(event):
             try:
-                me = await self.client.get_me()
-                if event.sender_id == me.id:
+                if event.out:
+                    return
+                my_id = getattr(self, "me_id", None)
+                if my_id and event.sender_id == my_id:
                     return
 
                 sender = await event.get_sender()
@@ -580,9 +586,33 @@ class BaronBotLauncher:
         print(f"   Dry-run    : {self.dry_run}")
         print(f"   Session    : {session_report['path']} ({session_report['size_kb']} KB)")
 
+        # Optional: Launch Lara alongside Baron
+        if self.with_lara:
+            print("\n💋 Yayıncı Lara (@yayincilaraniz) başlatılıyor...")
+            try:
+                from launchers.lara_bot_launcher import LaraBotLauncher
+                self.lara_launcher = LaraBotLauncher()
+                if await self.lara_launcher.initialize():
+                    print("✅ Yayıncı Lara (@yayincilaraniz) aktif ve dinlemede.")
+                else:
+                    print("⚠️ Yayıncı Lara başlatılamadı; Baron tek başına devam ediyor.")
+                    self.lara_launcher = None
+            except Exception as exc:
+                logger.error("Lara başlatma hatası", error=str(exc))
+                print(f"⚠️ Yayıncı Lara başlatılırken hata: {exc}")
+                self.lara_launcher = None
+
         self.is_running = True
-        print(f"\n🔥 {self.display_name} dinlemede — Ctrl+C ile durdur.\n")
-        await self.client.run_until_disconnected()
+        if self.lara_launcher and self.lara_launcher.client:
+            print(f"\n🔥 {self.display_name} ve Yayıncı Lara (@yayincilaraniz) dinlemede — Ctrl+C ile durdur.\n")
+            await asyncio.gather(
+                self.client.run_until_disconnected(),
+                self.lara_launcher.client.run_until_disconnected(),
+                return_exceptions=True,
+            )
+        else:
+            print(f"\n🔥 {self.display_name} dinlemede — Ctrl+C ile durdur.\n")
+            await self.client.run_until_disconnected()
 
     async def login(self) -> None:
         cleanup_session_locks()
@@ -593,6 +623,12 @@ class BaronBotLauncher:
 
     async def cleanup(self) -> None:
         self.is_running = False
+        if self.lara_launcher:
+            try:
+                await self.lara_launcher.cleanup()
+            except Exception as exc:
+                logger.warning("Lara cleanup hatası", error=str(exc))
+            self.lara_launcher = None
         if self._campaign_task:
             self._campaign_task.cancel()
             try:
@@ -619,6 +655,8 @@ class BaronBotLauncher:
             "display_name": self.display_name,
             "version": VERSION,
             "running": self.is_running,
+            "with_lara": self.with_lara,
+            "lara_running": bool(self.lara_launcher and getattr(self.lara_launcher, "is_running", False)),
             "phone": self.phone,
             "session": f"{self.session_stem}.session",
             "username": self.bot_username,
@@ -628,6 +666,7 @@ class BaronBotLauncher:
             "flags": {
                 "dry_run": self.dry_run,
                 "no_gpt": self.no_gpt,
+                "with_lara": self.with_lara,
                 "gpt_blend": os.getenv("BARON_AI_BLEND", "true"),
             },
         }
@@ -678,6 +717,12 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Girişten önce eski session dosyasını sil",
     )
+    common.add_argument(
+        "--with-lara",
+        action="store_true",
+        default=os.getenv("BARON_WITH_LARA", "").lower() in ("1", "true", "yes"),
+        help="Baron ile birlikte Yayıncı Lara (@yayincilaraniz) botunu da başlat",
+    )
 
     parser = argparse.ArgumentParser(
         prog="baron_bot_launcher",
@@ -718,11 +763,12 @@ async def _run_interactive_menu(launcher: BaronBotLauncher) -> int:
             """
 📋 Baron CLI Menüsü
 ──────────────────
-  1) Bot'u başlat
-  2) Giriş yap (onay kodu / şifre)
-  3) Session sil + yeniden giriş
-  4) Session bilgisi
-  5) GPT test
+  1) Bot'u başlat (Sadece Baron)
+  2) Baron + Yayıncı Lara'yı birlikte başlat
+  3) Giriş yap (onay kodu / şifre)
+  4) Session sil + yeniden giriş
+  5) Session bilgisi
+  6) GPT test
   0) Çıkış
 """
         )
@@ -730,6 +776,7 @@ async def _run_interactive_menu(launcher: BaronBotLauncher) -> int:
         if choice == "0":
             return 0
         if choice == "1":
+            launcher.with_lara = False
             try:
                 await launcher.start()
             except KeyboardInterrupt:
@@ -738,17 +785,26 @@ async def _run_interactive_menu(launcher: BaronBotLauncher) -> int:
                 await launcher.cleanup()
             return 0
         if choice == "2":
+            launcher.with_lara = True
+            try:
+                await launcher.start()
+            except KeyboardInterrupt:
+                print("\n⏹️ Durduruldu")
+            finally:
+                await launcher.cleanup()
+            return 0
+        if choice == "3":
             launcher.reset_session = False
             await launcher.login()
             return 0
-        if choice == "3":
+        if choice == "4":
             launcher.reset_session = True
             await launcher.login()
             return 0
-        if choice == "4":
+        if choice == "5":
             report = validate_session_file(f"{launcher.session_stem}.session")
             print(json.dumps(report, ensure_ascii=False, indent=2))
-        elif choice == "5":
+        elif choice == "6":
             msg = _prompt("Test mesajı", "Merhaba Baron")
             result = await test_baron_gpt(msg)
             print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -767,6 +823,7 @@ async def _async_main(args: argparse.Namespace) -> int:
         interactive=interactive,
         ignore_env=ignore_env,
         reset_session=getattr(args, "reset_session", False),
+        with_lara=getattr(args, "with_lara", False),
     )
 
     command = args.command

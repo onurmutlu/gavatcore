@@ -88,9 +88,13 @@ class CharacterManager:
         
         logger.info(f"🎭 CharacterManager başlatıldı - {len(self.characters)} karakter yüklendi")
     
+    ALLOWED_CHARACTERS = {"baron", "gawatbaba", "babagavat", "yayincilaraniz", "balkutusuu"}
+
     def _load_all_characters(self) -> None:
-        """Tüm karakter config dosyalarını yükle"""
+        """Yalnızca aktif bot karakter config dosyalarını yükle"""
         for config_file in self.config_dir.glob("*.json"):
+            if config_file.stem not in self.ALLOWED_CHARACTERS:
+                continue
             try:
                 with open(config_file, 'r', encoding='utf-8') as f:
                     data = json.load(f)

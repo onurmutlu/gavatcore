@@ -91,14 +91,15 @@ class ReplyModeEngine:
         logger.info("🔄 Reply Mode Engine initialized")
     
     def _ensure_cleanup_started(self):
-        """Ensure cleanup task is started when event loop is available."""
-        if not self._cleanup_started:
-            try:
-                self._cleanup_task = asyncio.create_task(self._cleanup_expired_messages())
-                self._cleanup_started = True
-            except RuntimeError:
-                # No event loop running, will start later
-                pass
+        """Remove stale approvals opportunistically without leaking a task."""
+        current_time = datetime.now()
+        expired = [
+            message_id
+            for message_id, pending in self.pending_messages.items()
+            if current_time - pending.timestamp > timedelta(hours=1)
+        ]
+        for message_id in expired:
+            self.pending_messages.pop(message_id, None)
     
     async def process_message(
         self,

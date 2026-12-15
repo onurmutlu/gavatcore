@@ -463,7 +463,12 @@ Remember to maintain consistency with your character's personality while adaptin
         
         analysis = {
             'valid': True,
-            'emoji_count': len(re.findall(r'[😀-🿿]', response)),
+            "emoji_count": len(
+                re.findall(
+                    r"[\U0001F1E6-\U0001F1FF\U0001F300-\U0001FAFF\u2600-\u27BF]",
+                    response,
+                )
+            ),
             'sentence_count': len(re.findall(r'[.!?]+', response)),
             'characteristic_matches': 0,
             'avoid_pattern_violations': 0,
@@ -499,4 +504,4 @@ Remember to maintain consistency with your character's personality while adaptin
         if analysis['avoid_pattern_violations'] > 0:
             analysis['valid'] = False
         
-        return analysis 
+        return analysis

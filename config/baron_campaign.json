@@ -2,9 +2,10 @@
   "profile_about": "Yapay zekâ destekli sohbet ajanı · Otomatik yayın hesabı",
   "broadcast": {
     "enabled": true,
-    "interval_seconds": 14400,
+    "interval_seconds": 480,
     "initial_delay_seconds": 30,
-    "send_gap_seconds": 90,
+    "send_gap_seconds": 240,
+    "interval_pool": [360, 480, 900],
     "groups": [
       {
         "id": -1002620284563,
@@ -398,14 +399,41 @@
       }
     ],
     "messages": [
-      "Selam, bugün nasıl gidiyor? Sohbet etmek isteyenler ne konuşuyor?",
-      "Günün nasıl geçiyor? Buradaki muhabbete katılmak istedim."
+      "Ortalık yine kuru gürültü dolmuş. Boş muhabbeti kesin, ağırlığı olanlar konuşsun. 👑",
+      "Grup grup gezip erkeklerle uğraşmaktan yorulmadınız mı kızlar? Kendi şovunu, yayınını ve VIP kanalını 24 saat otomatik satan AI menajeriniz hazır. DM atın, sisteminizi kuralım. 👑💼",
+      "Kelimelerle değil duruşla konuşulur bu alemde. Kalibresi yeten varsa buyursun. 🥃",
+      "Şovcu ve yayıncı hanımlar: DM'lerde tek tek yazışmaya son. GavatCore AI Ajanı siz uyurken müşterilerinizle flört eder, kilitli şovlarınızı Telegram Stars veya Papara ile anında satar. Masada yerinizi alın: DM 💎✨",
+      "Kendi kuralını koyamayan başkasının kuralına biat eder. Masada yeriniz yoksa kenardan izleyin. 👑",
+      "Kendi VIP kanalında şov satan kızlar: Dolandırılmadan, önce ödeme sonra kilit açma garantisiyle gelirinizi katlayın. Otomatik bot ve reklam altyapısı için bana özelden yazın. 🕶️💰",
+      "Zirvede rüzgar sert eser derler ama o rüzgarın adı biziz. Rahatınıza bakın ama haddinizi bilin. ⚡",
+      "Yayıncı ve şov yapan kızlara özel: 40+ grupta otomatik reklam yayını ve 24/7 çalışan flörtöz bot asistanı ile işinizi büyütüyoruz. Profesyonel menajerlik ve bot kurulumu için DM. 👑⚡",
+      "Gözüm üzerinizde. Boş yapanı siler geçerim, işine bakanla masaya otururuz. 💰",
+      "Buranın ritmini kimin belirlediğini unutmayın. Saygıyı hak edene gösteririz, gerisi teferruat. 👑"
     ]
   },
-  "shop_username": "",
-  "sales_enabled": false,
-  "support": "",
-  "products": {},
+  "shop_username": "siyahkare",
+  "sales_enabled": true,
+  "support": "@siyahkare",
+  "products": {
+    "creator_vip": {
+      "title": "Creator VIP Baslangic",
+      "description": "24/7 AI Sohbet Ajani ve Telegram Stars kilitli icerik satis entegrasyonu.",
+      "stars": 350,
+      "content": "Tebrikler! Creator VIP Başlangıç paketiniz onaylandı. Kurulum ve bot aktivasyonu için @siyahkare ile iletişime geçin. Sistem anahtarınız: GAVAT-CREATOR-VIP-350"
+    },
+    "creator_pro": {
+      "title": "Creator VIP Pro Menajerlik",
+      "description": "AI Sohbet Ajani + 40+ Grupta Otomatik Viral Reklam Yayini + Kilitli Medya Satisi.",
+      "stars": 750,
+      "content": "Tebrikler! Creator VIP Pro Menajerlik paketiniz onaylandı. 40+ grupta yayın ve AI bot kurulumu için @siyahkare ile iletişime geçin. Sistem anahtarınız: GAVAT-CREATOR-PRO-750"
+    },
+    "baron_vip": {
+      "title": "Baron VIP Club Uyeligi",
+      "description": "Baron Ozel VIP Kulup Erisimi ve Ag Yonetimi.",
+      "stars": 500,
+      "content": "Tebrikler! Baron VIP Club üyeliğiniz aktifleştirildi. VIP Grubumuz: https://t.me/+vipclub_baron"
+    }
+  },
   "adaptive": {
     "enabled": true,
     "templates_file": "config/baron_messages.json",

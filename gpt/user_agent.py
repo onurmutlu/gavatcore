@@ -1,9 +1,10 @@
 # // gpt/user_agent.py
+import inspect
 from core.profile_loader import load_profile
 from gpt.openai_utils import call_openai_chat
 
 # 🚀 Şovcu bazlı AI destekli cevap oluşturma
-async def generate_user_reply(user_key: str, user_message: str):
+async def generate_user_reply(user_key: str, user_message: str) -> str:
     """
     user_key: user_id (int veya str) ya da username (str) olabilir.
     """
@@ -46,7 +47,9 @@ Cevabın:
 """
 
     try:
-        reply = await call_openai_chat(prompt)
+        reply = call_openai_chat(prompt)
+        if inspect.isawaitable(reply):
+            reply = await reply
         return reply.strip()
     except Exception as e:
         print(f"[user_agent] Yanıt üretilemedi: {e}")

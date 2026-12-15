@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+  <title id="title">GavatCore amblemi</title>
+  <desc id="desc">Enerji halkası ve parlak çekirdekten oluşan GC monogramı</desc>
+  <defs>
+    <radialGradient id="shell" cx="30%" cy="18%" r="92%">
+      <stop offset="0" stop-color="#292346"/>
+      <stop offset="0.52" stop-color="#151423"/>
+      <stop offset="1" stop-color="#090a10"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="8" y1="7" x2="55" y2="58" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8f5cff"/>
+      <stop offset="0.48" stop-color="#ff3aa7"/>
+      <stop offset="1" stop-color="#14dff4"/>
+    </linearGradient>
+    <linearGradient id="monogram" x1="17" y1="15" x2="49" y2="48" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffffff"/>
+      <stop offset="0.34" stop-color="#d9b8ff"/>
+      <stop offset="0.7" stop-color="#ff4eae"/>
+      <stop offset="1" stop-color="#35eaff"/>
+    </linearGradient>
+    <radialGradient id="core" cx="36%" cy="28%" r="72%">
+      <stop stop-color="#ffffff"/>
+      <stop offset="0.3" stop-color="#bdfaff"/>
+      <stop offset="1" stop-color="#00c8e6"/>
+    </radialGradient>
+    <filter id="shadow" x="-35%" y="-35%" width="170%" height="180%">
+      <feDropShadow dx="0" dy="4" stdDeviation="3.5" flood-color="#000000" flood-opacity="0.58"/>
+    </filter>
+    <filter id="coreGlow" x="-180%" y="-180%" width="460%" height="460%">
+      <feGaussianBlur stdDeviation="2.8" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <g filter="url(#shadow)">
+    <rect x="2" y="2" width="60" height="60" rx="18" fill="url(#shell)"/>
+    <rect x="3" y="3" width="58" height="58" rx="17" fill="none" stroke="url(#rim)" stroke-width="2"/>
+    <path d="M10.5 20.5C14 12.3 21.8 7 31 7" fill="none" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round"/>
+
+    <!-- The open energy ring forms the G; its inner cut and core suggest the C. -->
+    <path d="M45.9 20.1C42.2 15.9 37.2 13.7 31.3 13.7C20.7 13.7 13.4 21.5 13.4 31.9C13.4 42.4 20.8 50.3 31.5 50.3C38.1 50.3 43.7 47.4 47.2 42.5V33.1H35.4" fill="none" stroke="url(#monogram)" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M39.6 24.5A10.4 10.4 0 1 0 39.6 39.5" fill="none" stroke="#ffffff" stroke-opacity="0.22" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M46.9 33.1H41.2" fill="none" stroke="#aef8ff" stroke-width="2.2" stroke-linecap="round"/>
+
+    <circle cx="31.5" cy="32" r="5.25" fill="#00d9ef" opacity="0.22" filter="url(#coreGlow)"/>
+    <circle cx="31.5" cy="32" r="3.7" fill="url(#core)"/>
+    <circle cx="30.2" cy="30.8" r="1.05" fill="#ffffff"/>
+  </g>
+</svg>

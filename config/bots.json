@@ -1,0 +1,36 @@
+{
+  "_aciklama": "Her bot ayrı süreçte çalışır. Aynı 'session' değerini iki bot paylaşamaz. enabled=false olanlar 'up' ile başlatılmaz.",
+  "bots": {
+    "baron": {
+      "command": ["launchers/baron_bot_launcher.py", "start"],
+      "session": "sessions/_905325566496",
+      "enabled": true
+    },
+    "lara": {
+      "command": ["launchers/lara_bot_launcher.py"],
+      "session": "sessions/_15157448533",
+      "enabled": true
+    },
+    "bal": {
+      "command": ["launchers/bal_launcher.py", "start"],
+      "session": "sessions/_905377723841",
+      "enabled": true,
+      "no_restart_exit_codes": [2]
+    },
+    "bal_shop": {
+      "command": ["launchers/bal_stars_shop.py"],
+      "session": null,
+      "enabled": false
+    },
+    "geisha": {
+      "command": ["launchers/geisha_simple_launcher.py"],
+      "session": "sessions/_19142879542",
+      "enabled": false
+    },
+    "gawatbaba": {
+      "command": ["launchers/gawatbaba_launcher.py"],
+      "session": "sessions/gawatbaba",
+      "enabled": false
+    }
+  }
+}

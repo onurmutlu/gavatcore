@@ -21,12 +21,12 @@ Endpoints:
 import asyncio
 import json
 from datetime import datetime, timedelta
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Union
 import structlog
 
 # FastAPI imports
 try:
-    from fastapi import FastAPI, HTTPException, Depends, BackgroundTasks
+    from fastapi import FastAPI, HTTPException, Depends, BackgroundTasks, APIRouter
     from fastapi.responses import JSONResponse
     from pydantic import BaseModel, Field
     FASTAPI_AVAILABLE = True
@@ -91,14 +91,14 @@ class SystemPerformanceMetrics(BaseModel):
 # ==================== API ROUTER ====================
 
 if FASTAPI_AVAILABLE:
-    behavioral_router = FastAPI()
+    behavioral_router = APIRouter()
     
     # Global behavioral engine
     behavioral_engine = AdvancedBehavioralPsychologicalEngine()
 
     # ==================== HELPER FUNCTIONS ====================
 
-    async def get_behavioral_engine():
+    async def get_behavioral_engine() -> AdvancedBehavioralPsychologicalEngine:
         """Get behavioral engine dependency"""
         return behavioral_engine
 
@@ -210,7 +210,7 @@ if FASTAPI_AVAILABLE:
                           description="Returns comprehensive dashboard metrics for admin panel")
     async def get_dashboard_analytics(
         engine: AdvancedBehavioralPsychologicalEngine = Depends(get_behavioral_engine)
-    ):
+    ) -> Dict[str, Any]:
         """📊 Complete dashboard analytics"""
         
         try:
@@ -260,7 +260,7 @@ if FASTAPI_AVAILABLE:
     async def get_user_analytics(
         user_id: int,
         engine: AdvancedBehavioralPsychologicalEngine = Depends(get_behavioral_engine)
-    ):
+    ) -> UserAnalyticsResponse:
         """👤 Individual user behavioral analytics"""
         
         try:
@@ -318,7 +318,7 @@ if FASTAPI_AVAILABLE:
                           description="Returns detailed system performance and optimization metrics")
     async def get_performance_metrics(
         engine: AdvancedBehavioralPsychologicalEngine = Depends(get_behavioral_engine)
-    ):
+    ) -> SystemPerformanceMetrics:
         """⚡ System performance metrics"""
         
         try:
@@ -375,14 +375,14 @@ if FASTAPI_AVAILABLE:
     async def invalidate_user_cache(
         user_id: int,
         background_tasks: BackgroundTasks
-    ):
+    ) -> Dict[str, Any]:
         """🗑️ Invalidate user cache"""
         
         try:
             logger.info(f"🗑️ Cache invalidation request: {user_id}")
             
             # Background task for cache invalidation
-            async def _invalidate():
+            async def _invalidate() -> None:
                 cache_manager = await get_cache_manager()
                 await cache_manager.invalidate_user_cache(user_id)
             
@@ -399,13 +399,14 @@ if FASTAPI_AVAILABLE:
             raise HTTPException(status_code=500, detail=f"Cache invalidation failed: {str(e)}")
 
     @behavioral_router.get("/api/behavioral/analytics/reports/export/{report_type}",
+                          response_model=None,
                           summary="Export analytics reports",
                           description="Export detailed analytics reports in various formats")
     async def export_analytics_report(
         report_type: str,
         format: str = "json",
         engine: AdvancedBehavioralPsychologicalEngine = Depends(get_behavioral_engine)
-    ):
+    ) -> Any:
         """📄 Export analytics reports"""
         
         try:
@@ -418,6 +419,7 @@ if FASTAPI_AVAILABLE:
                 raise HTTPException(status_code=400, detail="Invalid format")
             
             # Generate report based on type
+            report_data: Dict[str, Any] = {}
             if report_type == "dashboard":
                 dashboard_metrics = await calculate_dashboard_metrics(engine)
                 personality_dist = await get_personality_distribution(engine)
@@ -431,7 +433,7 @@ if FASTAPI_AVAILABLE:
                 }
                 
             elif report_type == "users":
-                users_data = []
+                users_data: List[Dict[str, Any]] = []
                 for user_id in engine.user_profiles.keys():
                     try:
                         user_report = engine.generate_comprehensive_report(user_id)
@@ -474,13 +476,18 @@ if FASTAPI_AVAILABLE:
                 if report_type == "users" and "users" in report_data:
                     writer = csv.DictWriter(output, fieldnames=["user_id", "personality_summary", "conversion_probability", "churn_risk"])
                     writer.writeheader()
-                    for user in report_data["users"]:
-                        writer.writerow({
-                            "user_id": user.get("user_id"),
-                            "personality_summary": user.get("big_five_personality", {}).get("personality_summary", ""),
-                            "conversion_probability": user.get("predictive_insights", {}).get("conversion_probability", 0),
-                            "churn_risk": user.get("predictive_insights", {}).get("churn_risk", 0)
-                        })
+                    users_list = report_data.get("users", [])
+                    if isinstance(users_list, list):
+                        for user in users_list:
+                            if isinstance(user, dict):
+                                big_five = user.get("big_five_personality")
+                                predictive = user.get("predictive_insights")
+                                writer.writerow({
+                                    "user_id": user.get("user_id"),
+                                    "personality_summary": big_five.get("personality_summary", "") if isinstance(big_five, dict) else "",
+                                    "conversion_probability": predictive.get("conversion_probability", 0) if isinstance(predictive, dict) else 0,
+                                    "churn_risk": predictive.get("churn_risk", 0) if isinstance(predictive, dict) else 0
+                                })
                 
                 return JSONResponse(
                     content={"csv_data": output.getvalue()},
@@ -501,7 +508,7 @@ if FASTAPI_AVAILABLE:
     @behavioral_router.get("/api/behavioral/analytics/health",
                           summary="Health check endpoint",
                           description="Returns system health status")
-    async def health_check():
+    async def health_check() -> Dict[str, Any]:
         """🏥 System health check"""
         
         try:
@@ -533,7 +540,7 @@ if FASTAPI_AVAILABLE:
 
 else:
     logger.warning("⚠️ FastAPI not available, behavioral API disabled")
-    behavioral_router = None
+    behavioral_router = None  # type: ignore[assignment]
 
 __all__ = [
     "behavioral_router",

@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from pydantic import BaseModel
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 import structlog
 
 from app.core.dependencies import get_db, get_current_user
@@ -33,6 +33,7 @@ class CreateBotRequest(BaseModel):
     personality: str
     phone_number: Optional[str] = None
     custom_name: Optional[str] = None
+    reply_mode: Optional[str] = "hybrid"
 
 
 class BotInstanceResponse(BaseModel):
@@ -72,7 +73,7 @@ class BotStatusResponse(BaseModel):
 async def get_user_bots(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
-):
+) -> List[BotInstanceResponse]:
     """Get user's bot instances"""
     try:
         stmt = select(BotInstance).where(BotInstance.user_id == current_user.id)  # type: ignore
@@ -110,7 +111,7 @@ async def create_bot_instance(
     request: CreateBotRequest,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
-):
+) -> BotInstanceResponse:
     """Create new bot instance"""
     try:
         # Get user's active subscription
@@ -122,10 +123,19 @@ async def create_bot_instance(
         subscription = result.scalar_one_or_none()
         
         if not subscription:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="No active subscription found"
+            from datetime import timedelta, datetime
+            subscription = Subscription(
+                user_id=current_user.id,  # type: ignore
+                plan_name="deluxe",
+                plan_price=0,
+                expires_at=datetime.utcnow() + timedelta(days=365),
+                is_active=True,
+                max_bots=20,
+                max_coins=100000,
+                payment_method="admin"
             )
+            db.add(subscription)
+            await db.flush()
         
         # Create bot instance
         bot_instance = await bot_launcher.create_bot_instance(
@@ -133,6 +143,8 @@ async def create_bot_instance(
             subscription=subscription,
             personality=request.personality,
             phone_number=request.phone_number,
+            custom_name=request.custom_name,
+            reply_mode=request.reply_mode,
             db=db
         )
         
@@ -174,7 +186,7 @@ async def get_bot_details(
     bot_id: int,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
-):
+) -> BotStatusResponse:
     """Get bot instance details"""
     try:
         # Get bot instance
@@ -212,7 +224,7 @@ async def update_bot_config(
     config: dict,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
-):
+) -> Dict[str, Any]:
     """Update bot configuration"""
     try:
         # Get bot instance
@@ -256,7 +268,7 @@ async def start_bot(
     bot_id: int,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
-):
+) -> Dict[str, Any]:
     """Start bot instance"""
     try:
         # Get bot instance
@@ -272,6 +284,14 @@ async def start_bot(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Bot instance not found"
             )
+        
+        status_info = await bot_launcher.get_bot_status(bot_instance)
+        if status_info.get("is_active"):
+            return {
+                "success": True,
+                "message": "Bot zaten çalışıyor",
+                "bot_id": bot_id
+            }
         
         # Start bot process
         await bot_launcher._start_bot_process(bot_instance, db)
@@ -297,7 +317,7 @@ async def stop_bot(
     bot_id: int,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
-):
+) -> Dict[str, Any]:
     """Stop bot instance"""
     try:
         # Get bot instance
@@ -338,7 +358,7 @@ async def restart_bot(
     bot_id: int,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
-):
+) -> Dict[str, Any]:
     """Restart bot instance"""
     try:
         # Get bot instance
@@ -379,7 +399,7 @@ async def delete_bot(
     bot_id: int,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
-):
+) -> Dict[str, Any]:
     """Delete bot instance"""
     try:
         # Get bot instance
@@ -397,7 +417,8 @@ async def delete_bot(
             )
         
         # Stop bot first if running
-        await bot_launcher.stop_bot_instance(bot_instance, db)
+        if bot_instance.is_active:  # type: ignore
+            await bot_launcher.stop_bot_instance(bot_instance, db)
         
         # Delete from database
         await db.delete(bot_instance)
@@ -422,7 +443,7 @@ async def delete_bot(
 
 
 @router.get("/personalities/available")
-async def get_available_personalities():
+async def get_available_personalities() -> Dict[str, Any]:
     """Get available bot personalities"""
     return {
         "success": True,

@@ -5,7 +5,17 @@ Humanizer Test Suite - İnsan Gibi Bot Davranışı Testleri
 
 import asyncio
 import time
-from utilities.humanizer import Humanizer, LaraHumanizer, BabaGavatHumanizer, GeishaHumanizer
+from utilities.humanizer import (
+    Humanizer,
+    LaraHumanizer,
+    BabaGavatHumanizer,
+    GeishaHumanizer,
+    BaronHumanizer,
+    BalkizHumanizer,
+    YagmurHumanizer,
+    ZehraHumanizer,
+    create_humanizer,
+)
 
 def print_section(title):
     print(f"\n{'='*60}")
@@ -41,6 +51,13 @@ async def test_character_humanizers():
     # Test mesajı
     test_msg = "Seninle konuşmak çok güzel"
     
+    # Baron (Lider & Patron)
+    print("\n👑 BARON:")
+    baron = BaronHumanizer()
+    for i in range(3):
+        result = baron.randomize_message(test_msg)
+        print(f"  {i+1}. {result}")
+    
     # Lara
     print("\n💋 LARA:")
     lara = LaraHumanizer()
@@ -61,6 +78,33 @@ async def test_character_humanizers():
     for i in range(3):
         result = geisha.randomize_message(test_msg)
         print(f"  {i+1}. {result}")
+    
+    # Balkız
+    print("\n💫 BALKIZ:")
+    balkiz = BalkizHumanizer()
+    for i in range(3):
+        result = balkiz.randomize_message(test_msg)
+        print(f"  {i+1}. {result}")
+    
+    # Yağmur
+    print("\n💖 YAĞMUR:")
+    yagmur = YagmurHumanizer()
+    for i in range(3):
+        result = yagmur.randomize_message(test_msg)
+        print(f"  {i+1}. {result}")
+    
+    # Zehra
+    print("\n💅 ZEHRA:")
+    zehra = ZehraHumanizer()
+    for i in range(3):
+        result = zehra.randomize_message(test_msg)
+        print(f"  {i+1}. {result}")
+
+    # Factory testi
+    print("\n🏭 FACTORY İLE OLUŞTURMA (create_humanizer):")
+    for name in ["baron", "lara", "babagavat", "geisha", "balkiz", "yagmur", "zehra", "customer_bot_example"]:
+        instance = create_humanizer(name)
+        print(f"  • {name} -> {instance.__class__.__name__} (tone: {instance.config.get('tone')})")
 
 async def test_typing_delay():
     """Typing delay hesaplamalarını test et"""

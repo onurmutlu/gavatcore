@@ -8,7 +8,7 @@ import argparse
 import asyncio
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 import structlog
 
@@ -17,9 +17,13 @@ project_root = Path(__file__).parent
 sys.path.insert(0, str(project_root))
 
 from core.base.bot_handler import BaseBotHandler
-from core.config import ConfigValidationError, get_config
-from core.database.connection_manager import get_connection_manager
-from yagmur_bot_launcher import YagmurConservativeLauncher
+from core.config import ConfigValidationError, GavatCoreConfig, get_config
+from core.database.connection_manager import DatabaseConnectionManager, get_connection_manager
+
+try:
+    from archive_old_launchers.yagmur_bot_launcher import YagmurConservativeLauncher
+except ImportError:
+    YagmurConservativeLauncher = None  # type: ignore[misc, assignment]
 
 logger = structlog.get_logger("gavatcore.main")
 
@@ -27,9 +31,9 @@ logger = structlog.get_logger("gavatcore.main")
 class GavatCoreApplication:
     """Main GavatCore application"""
 
-    def __init__(self):
-        self.config = None
-        self.db_manager = None
+    def __init__(self) -> None:
+        self.config: Optional[GavatCoreConfig] = None
+        self.db_manager: Optional[DatabaseConnectionManager] = None
         self.bot_handlers: List[BaseBotHandler] = []
         self.api_tasks: List[asyncio.Task] = []
         self.running = False
@@ -65,6 +69,9 @@ class GavatCoreApplication:
         # For now, start the main bot system
         # In the future, this would dynamically load bot handlers
         if not bot_names or "yagmur" in bot_names:
+            if YagmurConservativeLauncher is None:
+                logger.warning("Yagmur bot launcher is archived and not available")
+                return
             try:
                 yagmur_bot = YagmurConservativeLauncher()
                 await yagmur_bot.start()
@@ -99,13 +106,14 @@ class GavatCoreApplication:
         except Exception as e:
             logger.error(f"Failed to start token API: {e}")
 
-    async def _run_api(self, app, name: str, port: int) -> None:
+    async def _run_api(self, app: Any, name: str, port: int) -> None:
         """Run API service"""
         try:
             import uvicorn
 
+            reload_enabled = bool(self.config and self.config.debug)
             config = uvicorn.Config(
-                app, host="0.0.0.0", port=port, log_level="info", reload=self.config.debug
+                app, host="0.0.0.0", port=port, log_level="info", reload=reload_enabled
             )
             server = uvicorn.Server(config)
             logger.info(f"Starting {name} on port {port}")
@@ -169,19 +177,21 @@ class GavatCoreApplication:
 
         logger.info("GavatCore stopped successfully")
 
-    async def health_check(self) -> dict:
+    async def health_check(self) -> Dict[str, Any]:
         """Perform system health check"""
-        health = {
-            "status": "healthy" if self.running else "stopped",
-            "timestamp": asyncio.get_event_loop().time(),
-            "components": {},
-        }
+        components: Dict[str, Any] = {}
 
         if self.db_manager:
-            health["components"]["database"] = await self.db_manager.health_check()
+            components["database"] = await self.db_manager.health_check()
 
-        health["components"]["bots"] = {
+        components["bots"] = {
             handler.bot_name: await handler.health_check() for handler in self.bot_handlers
+        }
+
+        health: Dict[str, Any] = {
+            "status": "healthy" if self.running else "stopped",
+            "timestamp": asyncio.get_event_loop().time(),
+            "components": components,
         }
 
         return health

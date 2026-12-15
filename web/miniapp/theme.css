@@ -1,0 +1,341 @@
+/*
+ * GavatCore MiniApp — Global Design Token System
+ * ================================================
+ * Merkezi CSS değişkenleri ve font tanımları.
+ * index.html bu dosyayı <link> ile içe aktarır.
+ * Python veya terminal tarafındaki stil çıktılarında
+ * bu token'lar referans olarak kullanılır.
+ *
+ * Değiştirmek için yalnızca bu dosyayı düzenleyin;
+ * tüm bileşenler otomatik olarak güncellenir.
+ */
+
+/* ── Fonts ─────────────────────────────────────────── */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+
+/* ── Design Tokens ──────────────────────────────────── */
+:root {
+  /* Typography */
+  --font-sans: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', 'Courier New', monospace;
+
+  --font-size-xs:   0.68rem;   /* 10.9px  nav labels, timestamps */
+  --font-size-sm:   0.75rem;   /* 12px    badges, helper text */
+  --font-size-base: 0.875rem;  /* 14px    body text */
+  --font-size-md:   0.95rem;   /* 15.2px  card body */
+  --font-size-lg:   1.1rem;    /* 17.6px  card titles */
+  --font-size-xl:   1.4rem;    /* 22.4px  section headings */
+  --font-size-2xl:  1.8rem;    /* 28.8px  pricing, stat values */
+
+  --font-weight-light:    300;
+  --font-weight-normal:   400;
+  --font-weight-medium:   500;
+  --font-weight-semibold: 600;
+  --font-weight-bold:     700;
+
+  --line-height-tight:  1.2;
+  --line-height-normal: 1.5;
+  --line-height-loose:  1.7;
+
+  /* Colour Palette */
+  --color-bg-deep:    #0a0b10;
+  --color-bg-dark:    #0d0e15;
+  --color-bg-mid:     #13141f;
+  --color-bg-surface: rgba(26, 28, 42, 0.75);
+
+  --color-primary:         #7928ca;
+  --color-primary-light:   #9d4edd;
+  --color-secondary:       #ff0080;
+  --color-secondary-light: #ff4ca7;
+
+  --color-neon:  #00f2fe;
+  --color-gold:  #f59e0b;
+
+  --color-success: #10b981;
+  --color-warning: #f59e0b;
+  --color-danger:  #ef4444;
+  --color-info:    #38bdf8;
+
+  --color-text-main:  #f8fafc;
+  --color-text-muted: #94a3b8;
+  --color-text-dim:   #64748b;
+
+  --color-border: rgba(255, 255, 255, 0.08);
+  --color-border-focus: rgba(255, 0, 128, 0.6);
+
+  /* Gradients */
+  --gradient-bg:        linear-gradient(145deg, #0d0e15 0%, #13141f 50%, #0a0b10 100%);
+  --gradient-primary:   linear-gradient(135deg, #7928ca 0%, #ff0080 100%);
+  --gradient-accent:    linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+  --gradient-surface:   linear-gradient(135deg, #222039, #10121b 75%);
+  --gradient-hero:      radial-gradient(circle at 90% 12%, rgba(255, 0, 128, .24), transparent 42%), linear-gradient(135deg, #222039, #10121b 75%);
+
+  /* Shadows */
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 8px 30px rgba(0, 0, 0, 0.25);
+  --shadow-lg: 0 18px 45px rgba(0, 0, 0, 0.18);
+  --shadow-primary: 0 4px 18px rgba(255, 0, 128, 0.35);
+  --shadow-neon:    0 0 12px rgba(0, 242, 254, 0.25);
+
+  /* Border Radius */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-full: 9999px;
+
+  /* Spacing Scale */
+  --space-1:  4px;
+  --space-2:  8px;
+  --space-3:  12px;
+  --space-4:  16px;
+  --space-5:  20px;
+  --space-6:  24px;
+  --space-8:  32px;
+  --space-10: 40px;
+
+  /* Z-Index Scale */
+  --z-base:    1;
+  --z-sticky:  50;
+  --z-nav:     100;
+  --z-modal:   200;
+  --z-toast:   300;
+
+  /* Transitions */
+  --transition-fast:   150ms ease;
+  --transition-normal: 250ms ease;
+  --transition-slow:   400ms ease;
+
+  /* Legacy compatibility aliases (keep existing code working) */
+  --bg-gradient:    var(--gradient-bg);
+  --surface:        var(--color-bg-surface);
+  --surface-border: var(--color-border);
+  --primary:        var(--color-primary);
+  --primary-gradient: var(--gradient-primary);
+  --accent-neon:    var(--color-neon);
+  --accent-gradient: var(--gradient-accent);
+  --accent-gold:    var(--color-gold);
+  --success:        var(--color-success);
+  --warning:        var(--color-warning);
+  --danger:         var(--color-danger);
+  --text-main:      var(--color-text-main);
+  --text-muted:     var(--color-text-muted);
+}
+
+/* ── Parametric Font Customization ──────────────────── */
+:root[data-font="outfit"], body[data-font="outfit"] {
+  --font-sans: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+:root[data-font="inter"], body[data-font="inter"] {
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+:root[data-font="jakarta"], body[data-font="jakarta"] {
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+:root[data-font="system"], body[data-font="system"] {
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+:root[data-font="mono"], body[data-font="mono"] {
+  --font-sans: 'JetBrains Mono', 'Fira Code', 'Courier New', monospace;
+}
+
+/* ── Parametric Font Sizing ─────────────────────────── */
+:root[data-font-size="small"] { font-size: 14.5px; }
+:root[data-font-size="normal"] { font-size: 16px; }
+:root[data-font-size="large"] { font-size: 17.5px; }
+
+/* ── Parametric Color Themes ────────────────────────── */
+:root[data-theme="cyberpunk"], body[data-theme="cyberpunk"] {
+  --color-primary: #00f2fe;
+  --color-primary-light: #4facfe;
+  --color-secondary: #ff007f;
+  --color-secondary-light: #ff4ca7;
+  --color-neon: #ffe600;
+  --color-gold: #f59e0b;
+  --gradient-bg: linear-gradient(145deg, #070913 0%, #0e1222 50%, #05070f 100%);
+  --gradient-primary: linear-gradient(135deg, #00f2fe 0%, #ff007f 100%);
+  --gradient-accent: linear-gradient(135deg, #ffe600 0%, #ff007f 100%);
+  --primary-gradient: var(--gradient-primary);
+  --accent-gradient: var(--gradient-accent);
+}
+
+:root[data-theme="midnight"], body[data-theme="midnight"] {
+  --color-primary: #3b82f6;
+  --color-primary-light: #60a5fa;
+  --color-secondary: #8b5cf6;
+  --color-secondary-light: #a78bfa;
+  --color-neon: #38bdf8;
+  --color-gold: #fbbf24;
+  --gradient-bg: linear-gradient(145deg, #060b18 0%, #0c1529 50%, #040812 100%);
+  --gradient-primary: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%);
+  --gradient-accent: linear-gradient(135deg, #38bdf8 0%, #3b82f6 100%);
+  --primary-gradient: var(--gradient-primary);
+  --accent-gradient: var(--gradient-accent);
+}
+
+:root[data-theme="emerald"], body[data-theme="emerald"] {
+  --color-primary: #10b981;
+  --color-primary-light: #34d399;
+  --color-secondary: #059669;
+  --color-secondary-light: #6ee7b7;
+  --color-neon: #2dd4bf;
+  --color-gold: #f59e0b;
+  --gradient-bg: linear-gradient(145deg, #05130e 0%, #0b1f18 50%, #030d09 100%);
+  --gradient-primary: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  --gradient-accent: linear-gradient(135deg, #2dd4bf 0%, #10b981 100%);
+  --primary-gradient: var(--gradient-primary);
+  --accent-gradient: var(--gradient-accent);
+}
+
+/* ── Dark-mode overrides (Telegram WebApp auto-dark) ── */
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* Already dark-first; nothing to change */
+  }
+}
+
+/* ── Base Typography Reset ──────────────────────────── */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html {
+  font-size: 16px;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--line-height-normal);
+  background: var(--gradient-bg);
+  color: var(--color-text-main);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ── Utility Classes (globally available) ───────────── */
+
+/* Text helpers */
+.text-muted   { color: var(--color-text-muted); }
+.text-dim     { color: var(--color-text-dim); }
+.text-primary { color: var(--color-primary); }
+.text-neon    { color: var(--color-neon); }
+.text-gold    { color: var(--color-gold); }
+.text-success { color: var(--color-success); }
+.text-warning { color: var(--color-warning); }
+.text-danger  { color: var(--color-danger); }
+
+.text-xs   { font-size: var(--font-size-xs); }
+.text-sm   { font-size: var(--font-size-sm); }
+.text-base { font-size: var(--font-size-base); }
+.text-md   { font-size: var(--font-size-md); }
+.text-lg   { font-size: var(--font-size-lg); }
+
+.font-mono { font-family: var(--font-mono); }
+
+/* Gradient text */
+.gradient-text {
+  background: var(--gradient-primary);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+/* Neon glow text */
+.neon-text {
+  color: var(--color-neon);
+  text-shadow: 0 0 10px rgba(0, 242, 254, 0.5);
+}
+
+/* Layout helpers */
+.flex        { display: flex; }
+.flex-col    { flex-direction: column; }
+.items-center { align-items: center; }
+.justify-between { justify-content: space-between; }
+.gap-2  { gap: var(--space-2); }
+.gap-3  { gap: var(--space-3); }
+.gap-4  { gap: var(--space-4); }
+.wrap   { flex-wrap: wrap; }
+
+/* Surface helpers */
+.glass {
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  backdrop-filter: blur(16px);
+}
+
+/* Mood indicator colours (AI Trigger Engine) */
+.mood-happy   { color: #34d399; }
+.mood-testing { color: #818cf8; }
+.mood-neutral { color: var(--color-text-muted); }
+.mood-angry   { color: #f87171; }
+.mood-cold    { color: #38bdf8; }
+
+.mood-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.mood-badge.happy   { background: rgba(16,185,129,.15); color: #34d399; border: 1px solid rgba(16,185,129,.3); }
+.mood-badge.testing { background: rgba(129,140,248,.15); color: #818cf8; border: 1px solid rgba(129,140,248,.3); }
+.mood-badge.neutral { background: rgba(148,163,184,.1);  color: #94a3b8; border: 1px solid rgba(148,163,184,.2); }
+.mood-badge.angry   { background: rgba(239,68,68,.15);   color: #f87171; border: 1px solid rgba(239,68,68,.3); }
+.mood-badge.cold    { background: rgba(56,189,248,.15);  color: #38bdf8; border: 1px solid rgba(56,189,248,.3); }
+
+/* Spending pattern badges */
+.pattern-whale     { color: #fbbf24; }
+.pattern-regular   { color: #34d399; }
+.pattern-cheapskate { color: #94a3b8; }
+.pattern-freeloader { color: #f87171; }
+
+/* Progress bar */
+.progress-bar {
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: rgba(255,255,255,0.08);
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--gradient-primary);
+  transition: width var(--transition-normal);
+}
+
+/* Stat mini-card */
+.stat-mini {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3);
+  text-align: center;
+}
+.stat-mini .value {
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-bold);
+  line-height: 1;
+  margin-bottom: var(--space-2);
+}
+.stat-mini .label {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-normal);
+}
+

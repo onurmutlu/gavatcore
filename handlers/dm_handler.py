@@ -148,39 +148,100 @@ class DMHandler:
             logger.error(f"Profil yükleme hatası: {e}")
             return {}
 
-async def update_conversation_state(user_id: int, message: str = None, is_bot: bool = False) -> dict:
+def update_conversation_state(
+    dm_key,
+    message: str = None,
+    is_bot: bool = False,
+    user_responded: bool = False,
+    bot_sent_message: bool = False,
+    manual_intervention: bool = False,
+    menu_sent: bool = False,
+    **kwargs
+) -> dict:
     """
-    Konuşma durumunu günceller
-    
-    Args:
-        user_id (int): Kullanıcı ID'si
-        message (str, optional): Mesaj içeriği
-        is_bot (bool): Bot mesajı mı?
-        
-    Returns:
-        dict: Güncel konuşma durumu
+    Konuşma durumunu günceller.
+    Manuel müdahale yapıldığında otomatik mesajları ve menü gönderimini anında durdurur.
     """
-    try:
-        # Redis'ten mevcut durumu al
-        state_key = f"conv:{user_id}"
-        current_state = await get_state(state_key) or {}
-        
-        # Yeni durum
-        new_state = {
-            "last_message": message,
-            "last_message_time": time.time(),
-            "is_bot": is_bot,
-            "message_count": current_state.get("message_count", 0) + 1
+    current_time = time.time()
+    key_str = str(dm_key)
+    if key_str not in dm_conversation_state:
+        dm_conversation_state[key_str] = {
+            "last_bot_message": 0,
+            "user_responded": False,
+            "conversation_active": True,
+            "last_user_message": current_time,
+            "phase": "initial_contact",
+            "manual_intervention_time": 0,
+            "followup_count": 0,
+            "last_manual_check": 0,
+            "auto_message_count": 0,
+            "menu_sent": False,
+            "manual_mode_active": False,
+            "last_manual_message": 0,
+            "auto_messages_paused": False,
+            "message_count": 0,
         }
-        
-        # Redis'e kaydet
-        await set_state(state_key, new_state)
-        
-        return new_state
-        
-    except Exception as e:
-        logger.error(f"Konuşma durumu güncelleme hatası: {e}")
-        return {}
+
+    state = dm_conversation_state[key_str]
+    state["message_count"] = state.get("message_count", 0) + 1
+
+    if user_responded:
+        state["user_responded"] = True
+        state["last_user_message"] = current_time
+        state["conversation_active"] = True
+        if state.get("manual_mode_active"):
+            state["phase"] = "manual_conversation"
+            state["last_manual_check"] = current_time
+            # Operator takeover remains authoritative until an explicit resume.
+            # A new user message must not silently restart automatic replies.
+            state["auto_messages_paused"] = True
+
+    if bot_sent_message or is_bot:
+        state["last_bot_message"] = current_time
+        state["user_responded"] = False
+        state["conversation_active"] = True
+        if not state.get("manual_mode_active"):
+            state["auto_message_count"] = state.get("auto_message_count", 0) + 1
+
+    if manual_intervention:
+        state["phase"] = "manual_engaged"
+        state["manual_intervention_time"] = current_time
+        state["last_manual_message"] = current_time
+        state["manual_mode_active"] = True
+        state["auto_messages_paused"] = True
+        state["followup_count"] = 0
+        state["auto_message_count"] = 0
+
+    if menu_sent:
+        state["menu_sent"] = True
+
+    if message:
+        state["last_message"] = message
+
+    return state
+
+def should_send_auto_menu(dm_key, bot_profile=None, *args, **kwargs) -> bool:
+    """Otomatik menü gönderilmeli mi kontrol eder - manuel mod aktifken göndermez."""
+    key_str = str(dm_key)
+    state = dm_conversation_state.get(key_str, {})
+    if state.get("manual_mode_active", False) or state.get("auto_messages_paused", False):
+        return False
+    if state.get("phase") in ["manual_engaged", "manual_conversation"]:
+        return False
+    if state.get("menu_sent", False):
+        return False
+
+    if isinstance(bot_profile, dict):
+        auto_menu_enabled = bot_profile.get("auto_menu_enabled", True)
+        auto_menu_threshold = bot_profile.get("auto_menu_threshold", 3)
+    else:
+        auto_menu_enabled = True
+        auto_menu_threshold = 3
+
+    if not auto_menu_enabled:
+        return False
+
+    return state.get("auto_message_count", 0) >= auto_menu_threshold
 
 async def check_dm_cooldown(user_id: int) -> tuple[bool, str]:
     """
@@ -239,25 +300,6 @@ async def check_vip_interest(message: str) -> bool:
     except Exception as e:
         logger.error(f"VIP ilgi kontrolü hatası: {e}")
         return False
-
-async def should_send_auto_menu(user_id: int, message: str) -> bool:
-    """
-    Otomatik menü gönderilip gönderilmeyeceğini kontrol eder
-    
-    Args:
-        user_id (int): Kullanıcı ID'si
-        message (str): Mesaj içeriği
-        
-    Returns:
-        bool: Menü gönderilmeli mi?
-    """
-    try:
-        # Son konuşma durumunu al
-        state = await get_state(f"conv:{user_id}") or {}
-        
-        # İlk mesaj ise menü gönder
-        if not state.get("message_count"):
-            return True
             
         # Menü kelimeleri
         menu_keywords = ["menü", "menu", "komutlar", "yardım", "help"]
@@ -360,17 +402,34 @@ async def update_vip_interest(user_id: int, message: str) -> bool:
         logger.error(f"VIP ilgi güncelleme hatası: {e}")
         return False
 
-async def should_send_followup(user_id: int, message: str) -> bool:
-    """Kullanıcıya takip mesajı gönderilmeli mi kontrol eder."""
-    try:
-        state = await get_state(f"conv:{user_id}") or {}
-        # Eğer VIP ilgisi varsa ve henüz takip mesajı gönderilmediyse
-        if state.get("vip_interested") and not state.get("followup_sent"):
-            return True
+def should_send_followup(dm_key, followup_delay: int = 3600, *args, **kwargs) -> bool:
+    """Kullanıcıya takip mesajı gönderilmeli mi kontrol eder - manuel mod ve evre kontrolleri ile."""
+    key_str = str(dm_key)
+    state = dm_conversation_state.get(key_str, {})
+    current_time = time.time()
+    phase = state.get("phase", "initial_contact")
+
+    # Manuel mod aktifken veya otomatik mesajlar duraklatılmışken kesinlikle gönderme
+    if state.get("manual_mode_active", False) or state.get("auto_messages_paused", False):
         return False
-    except Exception as e:
-        logger.error(f"Takip mesajı kontrol hatası: {e}")
-        return False
+
+    if phase == "manual_engaged":
+        time_since_manual = current_time - state.get("manual_intervention_time", 0)
+        if time_since_manual < 14400:  # 4 saat bekle
+            return False
+        time_since_user = current_time - state.get("last_user_message", 0)
+        return time_since_user > 21600  # 6 saat sessizlik sonrası
+    elif phase == "manual_conversation":
+        time_since_user = current_time - state.get("last_user_message", 0)
+        return time_since_user > 43200  # 12 saat sessizlik sonrası
+    elif phase == "active_conversation":
+        time_since_user = current_time - state.get("last_user_message", 0)
+        return time_since_user > 21600
+
+    time_since_bot = current_time - state.get("last_bot_message", 0)
+    return (not state.get("user_responded", False) and
+            time_since_bot > followup_delay and
+            state.get("conversation_active", False))
 
 async def get_vip_interest_stage(user_id: int) -> str:
     """Kullanıcının VIP ilgi aşamasını döndürür."""
@@ -453,4 +512,4 @@ def setup_dm_handlers(client):
     """DM handler'ları Telegram client'a kaydeder."""
     # Burada gerçek event handler kaydı yapılmalı
     # Örnek: client.add_event_handler(...)
-    logger.info("DM handler'lar kaydedildi.") 
+    logger.info("DM handler'lar kaydedildi.")

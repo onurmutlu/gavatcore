@@ -135,7 +135,13 @@ class AdaptiveTests(unittest.IsolatedAsyncioTestCase):
         for i in range(2):
             self.store.db.execute("UPDATE schedule SET next_at=0")
             self.store.db.execute("DELETE FROM state WHERE key='campaign_next_send'")
-            with patch("services.telegram.baron_campaign.asyncio.sleep", end):
+            with patch("services.telegram.baron_campaign.is_dedicated_account_paused", return_value=False), \
+                 patch("services.telegram.baron_campaign.GrowthCampaign.settings", return_value=None), \
+                 patch("services.telegram.baron_campaign.asyncio.sleep", end), \
+                 patch("services.telegram.baron_campaign.read_panel_settings", return_value={
+                     "announcements_enabled": True, "group_ids": [-123], "interval_seconds": 3600,
+                 }), \
+                 patch("services.telegram.baron_campaign.selected_writable_arayis_groups", return_value={-123}):
                 with self.assertRaises(asyncio.CancelledError):
                     await broadcast(Client(), self.config, self.store, engine=self.engine, generate=self.generate)
         self.assertEqual(len(sent), 2)

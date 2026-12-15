@@ -2,18 +2,215 @@
 import asyncio
 import json
 import logging
+import os
+import random
 import sqlite3
 import time
+import unicodedata
 import uuid
 from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Sequence, Union, cast
+
+from core.data_paths import BOT_DB_PATH, CAMPAIGN_DB_PATH, DATA_DIR
+from services.telegram.asil_baron.panel_state import (
+    read_panel_settings,
+    save_group_catalog,
+)
+from core.growth_campaign import GrowthCampaign
+from services.billing.stars_ledger import StarsLedger
 
 CONFIG = Path(__file__).resolve().parents[2] / "config/baron_campaign.json"
-DB = CONFIG.parent.parent / "data/baron_campaign.sqlite3"
+DB = CAMPAIGN_DB_PATH
 log = logging.getLogger(__name__)
+PERSONA = DATA_DIR / "personas/baron.json"
+BOT_DB = BOT_DB_PATH
+
+def get_next_broadcast_interval(configured_interval: int = 480) -> int:
+    """Respect the configured interval for both per-group and global scheduling."""
+    return max(60, int(configured_interval))
 
 
-def load_config(path=CONFIG):
-    config = json.loads(Path(path).read_text(encoding="utf-8"))
+def is_arayis_candidate(title: Optional[str], username: Optional[str] = "") -> bool:
+    raw = f"{title} {username or ''}".casefold().replace("ı", "i")
+    normalized = "".join(
+        char for char in unicodedata.normalize("NFKD", raw)
+        if not unicodedata.combining(char)
+    )
+    return any(term in normalized for term in ("arayis", "tanisma", "eslesme", "sohbet", "dating"))
+
+
+def selected_writable_arayis_groups() -> set[int]:
+    """Fail closed unless the linked panel account still selects a writable candidate."""
+    phone = os.getenv("GAVATCORE_SYSTEM_PHONE", "")
+    if not phone or not BOT_DB.exists():
+        return set()
+    try:
+        with sqlite3.connect(f"file:{BOT_DB}?mode=ro", uri=True) as connection:
+            rows = connection.execute(
+                """SELECT g.telegram_group_id, g.group_title, g.group_username
+                   FROM tenant_bot_groups g JOIN tenant_bots b ON b.id = g.bot_id
+                   WHERE b.phone = ? AND b.is_active = 1 AND b.session_string IS NOT NULL
+                     AND g.is_active = 1 AND g.can_send_messages = 1""",
+                (phone,),
+            ).fetchall()
+        return {
+            int(group_id) for group_id, title, username in rows
+            if is_arayis_candidate(title, username)
+        }
+    except sqlite3.Error:
+        log.exception("Baron seçili grup listesi okunamadı")
+        return set()
+
+
+def approved_persona_messages() -> List[str]:
+    """Use Baron's own bank, keeping the requested sign-off."""
+    try:
+        messages = json.loads(PERSONA.read_text(encoding="utf-8")).get("engaging_messages", [])
+    except (OSError, ValueError, TypeError):
+        log.warning("Baron hazır mesajları okunamadı; yalnızca satış metinleri kullanılacak")
+        return []
+    if not isinstance(messages, list):
+        return []
+    return list(dict.fromkeys(
+        item.strip().removesuffix("Bayanlar DM") + "Kızlar DM"
+        if item.strip().endswith("Bayanlar DM") else item.strip()
+        for item in messages
+        if isinstance(item, str) and item.strip().endswith(("Bayanlar DM", "Kızlar DM"))
+    ))
+
+
+def disable_unwritable_group(chat: int) -> None:
+    """Stop a known-forbidden destination for the dedicated account only."""
+    phone = os.getenv("GAVATCORE_SYSTEM_PHONE", "")
+    if not phone:
+        return
+    with sqlite3.connect(BOT_DB) as connection:
+        connection.execute("""UPDATE tenant_bot_groups SET is_active=0, can_send_messages=0
+            WHERE telegram_group_id=? AND bot_id IN (SELECT id FROM tenant_bots WHERE phone=?)""",
+            (chat, phone))
+
+
+def is_dedicated_account_paused() -> bool:
+    """Fail closed when the dedicated account state cannot be verified."""
+    phone = os.getenv("GAVATCORE_SYSTEM_PHONE", "")
+    try:
+        if not phone:
+            raise sqlite3.OperationalError("Dedicated account is not configured")
+        with sqlite3.connect(f"file:{BOT_DB}?mode=ro", uri=True) as connection:
+            row = connection.execute(
+                """SELECT b.automation_paused FROM tenant_bots b JOIN tenants t ON t.id=b.tenant_id
+                   WHERE b.phone=? AND t.role='super_admin' AND b.is_active=1 LIMIT 1""",
+                (phone,),
+            ).fetchone()
+        return row is None or bool(row[0])
+    except sqlite3.Error:
+        log.exception("Baron duraklatma durumu okunamadı; yayın kapatıldı")
+        return True
+
+
+def effective_broadcast(config: Dict[str, Any]) -> Dict[str, Any]:
+    """Apply live panel settings without expanding beyond confirmed campaign groups."""
+    campaign = dict(config["broadcast"])
+    if is_dedicated_account_paused():
+        campaign["enabled"] = False
+        campaign["groups"] = []
+        return campaign
+    settings = read_panel_settings()
+    if settings is None or "announcements_enabled" not in settings:
+        campaign["enabled"] = False
+        campaign["groups"] = []
+        return campaign
+    approved = {group["id"]: group for group in campaign["groups"] if group.get("permission_confirmed") is True}
+    try:
+        selected = {int(value) for value in settings.get("group_ids", [])}
+        interval = max(360, int(settings.get("interval_seconds", 480)))
+    except (TypeError, ValueError):
+        selected = set()
+        interval = 480
+    campaign["enabled"] = bool(settings["announcements_enabled"] and selected)
+    selected &= selected_writable_arayis_groups()
+    campaign["groups"] = [group for group_id, group in approved.items() if group_id in selected]
+    campaign["enabled"] = bool(campaign["enabled"] and campaign["groups"])
+    campaign["interval_seconds"] = interval
+    campaign["use_persona_messages"] = True
+    try:
+        growth = GrowthCampaign(BOT_DB).settings()
+    except sqlite3.Error:
+        log.exception("Satış kampanyası ayarları okunamadı; gönderim duraklatıldı")
+        campaign["growth_campaign"] = True
+        campaign["enabled"] = False
+        return campaign
+    if growth is not None:
+        campaign["growth_campaign"] = True
+        campaign["enabled"] = bool(campaign["enabled"] and growth["enabled"])
+        campaign["interval_seconds"] = max(interval, growth["interval_minutes"] * 60)
+        campaign["persona_messages"] = approved_persona_messages()
+        return campaign
+    try:
+        messages = json.loads(PERSONA.read_text(encoding="utf-8")).get("engaging_messages", [])
+        if isinstance(messages, list):
+            approved_messages = [
+                item.strip() for item in messages
+                if isinstance(item, str) and item.strip().endswith("Kızlar DM")
+            ]
+            if approved_messages:
+                campaign["messages"] = list(dict.fromkeys(approved_messages))
+    except (OSError, ValueError, TypeError):
+        log.warning("Baron persona mesajları okunamadı; kampanya metinleri kullanılacak")
+    return campaign
+
+
+def select_message(messages: Sequence[str], chat: Union[int, str], cursor: int) -> str:
+    """Stable shuffled cycle: all messages are used before a repeat in each group."""
+    if len(messages) == 2:
+        return messages[cursor % 2]
+    cycle = cursor // len(messages)
+    order = list(range(len(messages)))
+    random.Random(f"{chat}:{cycle}").shuffle(order)
+    if cycle and len(order) > 1:
+        previous = list(range(len(messages)))
+        random.Random(f"{chat}:{cycle - 1}").shuffle(previous)
+        if order[0] == previous[-1]:
+            order[0], order[1] = order[1], order[0]
+    return messages[order[cursor % len(messages)]]
+
+
+def persona_for_group(campaign: Dict[str, Any], chat: int, cursor: int) -> Optional[str]:
+    messages = campaign.get("persona_messages") or []
+    return select_message(messages, chat, cursor) if messages else None
+
+
+async def refresh_group_catalog(client: Any) -> None:
+    """Publish every joined conversation group for the MiniApp; never auto-select."""
+    from telethon.utils import get_peer_id
+
+    groups = []
+    async for dialog in client.iter_dialogs():
+        if not getattr(dialog, "is_group", False):
+            continue
+        entity = dialog.entity
+        try:
+            group_id = int(get_peer_id(entity))
+        except (TypeError, ValueError, AttributeError):
+            group_id = int(dialog.id)
+        banned = getattr(entity, "banned_rights", None)
+        default_banned = getattr(entity, "default_banned_rights", None)
+        is_admin = bool(getattr(entity, "creator", False) or getattr(entity, "admin_rights", None))
+        groups.append({
+            "id": group_id,
+            "title": getattr(dialog, "name", None) or "İsimsiz grup",
+            "username": getattr(entity, "username", None) or "",
+            "is_admin": is_admin,
+            "can_send_messages": not bool(
+                getattr(banned, "send_messages", False)
+                or (getattr(default_banned, "send_messages", False) and not is_admin)
+            ),
+        })
+    save_group_catalog(groups)
+
+
+def load_config(path: Union[str, Path] = CONFIG) -> Dict[str, Any]:
+    config: Dict[str, Any] = json.loads(Path(path).read_text(encoding="utf-8"))
     profile_about = config.get("profile_about", "")
     if not isinstance(profile_about, str) or not 1 <= len(profile_about) <= 70:
         raise ValueError("Telegram profil açıklaması 1–70 karakter olmalı")
@@ -21,8 +218,8 @@ def load_config(path=CONFIG):
         from services.telegram.baron_adaptive import validate_settings
         validate_settings(config["adaptive"])
     campaign = config["broadcast"]
-    if campaign["interval_seconds"] < 3600:
-        raise ValueError("Grup paylaşım aralığı en az 3600 saniye olmalı")
+    if campaign["interval_seconds"] < 360:
+        raise ValueError("Grup paylaşım aralığı en az 360 saniye olmalı")
     if not 0 <= campaign.get("initial_delay_seconds", 30) <= 3600:
         raise ValueError("İlk gönderim gecikmesi 0–3600 saniye olmalı")
     if campaign.get("send_gap_seconds", 90) < 60:
@@ -44,18 +241,13 @@ def load_config(path=CONFIG):
             raise ValueError("Ürün başlığı veya açıklaması geçersiz")
         if not 1 <= len(product["content"]) <= 4096:
             raise ValueError("Teslim edilecek metin veya bağlantı gerekli (1–4096 karakter)")
-        days = product.get("license_days")
-        if "license_days" in product and (
-            not isinstance(days, int) or isinstance(days, bool) or not 1 <= days <= 3650
-        ):
-            raise ValueError("license_days 1–3650 arasında tam sayı olmalı")
     if config["sales_enabled"] and (not config["products"] or not config["support"]):
         raise ValueError("Satış için ürün ve destek iletişimi gerekli")
     return config
 
 
 class Store:
-    def __init__(self, path=DB):
+    def __init__(self, path: Union[str, Path] = DB) -> None:
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
@@ -71,57 +263,167 @@ class Store:
                 content TEXT NOT NULL,
                 created REAL NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS broadcast_deliveries(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                run_id TEXT NOT NULL,
+                chat INTEGER NOT NULL,
+                message TEXT,
+                status TEXT NOT NULL CHECK(status IN ('sent','failed','skipped')),
+                error TEXT,
+                created REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS creator_leads(
+                user_id TEXT PRIMARY KEY,
+                username TEXT,
+                first_name TEXT,
+                stage TEXT NOT NULL DEFAULT 'discovered',
+                signals TEXT,
+                notes TEXT,
+                first_seen REAL NOT NULL,
+                last_contacted REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS broadcast_deliveries_created
+                ON broadcast_deliveries(created DESC);
             CREATE INDEX IF NOT EXISTS dm_history_user_id ON dm_history(user,id);
-            CREATE TABLE IF NOT EXISTS payment_issues(
-                charge TEXT PRIMARY KEY, user INTEGER, stars INTEGER, payload TEXT,
-                reason TEXT, created REAL);
-            CREATE TABLE IF NOT EXISTS delivery_state(
-                order_id TEXT PRIMARY KEY, attempts INTEGER DEFAULT 0, last_attempt REAL);
-            CREATE TABLE IF NOT EXISTS refunds(charge TEXT PRIMARY KEY, created REAL);
-            CREATE TABLE IF NOT EXISTS license_grants(
-                charge TEXT PRIMARY KEY, user INTEGER, days INTEGER, created REAL);
+            CREATE INDEX IF NOT EXISTS creator_leads_stage ON creator_leads(stage);
         """)
-        # Older databases predate paid licenses; add the column in place, keeping their orders.
-        if "license_days" not in {row[1] for row in self.db.execute("PRAGMA table_info(orders)")}:
-            with self.db:
-                self.db.execute("ALTER TABLE orders ADD COLUMN license_days INTEGER")
+        self.ledger = StarsLedger(self.db)
 
-    def record_issue(self, payment, user, reason):
-        """Keep a payment the operator must look at (refund or manual delivery)."""
+
+    def record_creator_lead(
+        self,
+        user_id: Union[str, int],
+        username: Optional[str] = None,
+        first_name: Optional[str] = None,
+        signals: Optional[str] = None,
+        stage: str = "discovered",
+        notes: Optional[str] = None,
+    ) -> None:
+        now = time.time()
         with self.db:
             self.db.execute(
-                "INSERT OR IGNORE INTO payment_issues VALUES(?,?,?,?,?,?)",
-                (payment.get("telegram_payment_charge_id"), user, payment.get("total_amount"),
-                 payment.get("invoice_payload"), reason, time.time()),
+                """INSERT INTO creator_leads(user_id, username, first_name, stage, signals, notes, first_seen, last_contacted)
+                   VALUES(?,?,?,?,?,?,?,?)
+                   ON CONFLICT(user_id) DO UPDATE SET
+                   username=COALESCE(excluded.username, creator_leads.username),
+                   first_name=COALESCE(excluded.first_name, creator_leads.first_name),
+                   signals=COALESCE(excluded.signals, creator_leads.signals),
+                   last_contacted=excluded.last_contacted""",
+                (str(user_id), username, first_name, stage, signals, notes, now, now),
             )
 
-    def is_refunded(self, charge):
-        return bool(charge) and self.db.execute("SELECT 1 FROM refunds WHERE charge=?", (charge,)).fetchone() is not None
+    def get_creator_lead(self, user_id: Union[str, int]) -> Optional[Dict[str, Any]]:
+        row = self.db.execute("SELECT * FROM creator_leads WHERE user_id=?", (str(user_id),)).fetchone()
+        return dict(row) if row else None
 
-    def order(self, user, product):
-        payload = uuid.uuid4().hex
+    def update_creator_lead_stage(
+        self,
+        user_id: Union[str, int],
+        stage: str,
+        notes: Optional[str] = None,
+    ) -> None:
         with self.db:
-            self.db.execute("INSERT INTO orders(id,user,stars,content,created,license_days) VALUES(?,?,?,?,?,?)",
-                            (payload, user, product["stars"], product["content"], time.time(),
-                             product.get("license_days")))
-        return payload
+            if notes:
+                self.db.execute(
+                    "UPDATE creator_leads SET stage=?, notes=?, last_contacted=? WHERE user_id=?",
+                    (stage, notes, time.time(), str(user_id)),
+                )
+            else:
+                self.db.execute(
+                    "UPDATE creator_leads SET stage=?, last_contacted=? WHERE user_id=?",
+                    (stage, time.time(), str(user_id)),
+                )
 
-    def validate(self, payment, user, checkout=False):
-        row = self.db.execute("SELECT * FROM orders WHERE id=?", (payment["invoice_payload"],)).fetchone()
-        if not row or row["user"] != user or payment["currency"] != "XTR" or payment["total_amount"] != row["stars"]:
-            return None
-        if checkout and (row["charge"] or time.time() - row["created"] > 3600):
-            return None
-        return row
+    def list_creator_leads(self, stage: Optional[str] = None) -> List[Dict[str, Any]]:
+        if stage:
+            rows = self.db.execute(
+                "SELECT * FROM creator_leads WHERE stage=? ORDER BY last_contacted DESC",
+                (stage,),
+            ).fetchall()
+        else:
+            rows = self.db.execute(
+                "SELECT * FROM creator_leads ORDER BY last_contacted DESC",
+            ).fetchall()
+        return [dict(row) for row in rows]
 
-    def dm_context(self, user, limit=24):
+
+    def record_delivery(
+        self,
+        run_id: Union[str, int],
+        chat: Union[str, int],
+        message: Optional[str],
+        status: str,
+        error: Optional[Any] = None,
+    ) -> None:
+        with self.db:
+            self.db.execute(
+                """INSERT INTO broadcast_deliveries(run_id,chat,message,status,error,created)
+                   VALUES(?,?,?,?,?,?)""",
+                (str(run_id), int(chat), (message or "")[:4096], status,
+                 (str(error) if error else None), time.time()),
+            )
+
+    def delivery_stats(self) -> Dict[str, Any]:
+        totals = self.db.execute(
+            """SELECT COUNT(*) total, SUM(status='sent') sent,
+                      SUM(status='failed') failed, MAX(created) last_attempt_at
+               FROM broadcast_deliveries"""
+        ).fetchone()
+        recent = self.db.execute(
+            """SELECT run_id,chat,status,error,created FROM broadcast_deliveries
+               ORDER BY id DESC LIMIT 20"""
+        ).fetchall()
+        return {
+            "total": int(totals["total"] or 0),
+            "sent": int(totals["sent"] or 0),
+            "failed": int(totals["failed"] or 0),
+            "last_attempt_at": totals["last_attempt_at"],
+            "recent": [dict(row) for row in recent],
+        }
+
+    def order(self, user: Union[str, int], product: Dict[str, Any], campaign_id: str = "", product_id: Optional[str] = None) -> str:
+        return self.ledger.create_order(user, product, campaign_id=campaign_id, product_id=product_id)
+
+
+    def validate(
+        self,
+        payment: Dict[str, Any],
+        user: Union[str, int],
+        checkout: bool = False,
+    ) -> Optional[sqlite3.Row]:
+        row = self.db.execute("SELECT * FROM orders WHERE id=?", (payment.get("invoice_payload"),)).fetchone()
+        if not row:
+            return None
+        row_user = row["user"] if ("user" in row.keys() and row["user"] is not None) else row["user_id"]
+        row_stars = row["stars"] if ("stars" in row.keys() and row["stars"] is not None) else row["price_xtr"]
+        row_created = row["created"] if ("created" in row.keys() and row["created"] is not None) else row["created_at"]
+        row_charge = row["charge"] if "charge" in row.keys() else None
+
+        if int(row_user) != int(user) or payment.get("currency") != "XTR" or int(payment.get("total_amount", 0)) != int(row_stars):
+            return None
+        if checkout and (row_charge or time.time() - float(row_created) > 3600):
+            return None
+        return cast(sqlite3.Row, row)
+
+    def dm_context(
+        self,
+        user: Union[str, int],
+        limit: int = 24,
+    ) -> List[Dict[str, Any]]:
         rows = self.db.execute(
             "SELECT role,content FROM dm_history WHERE user=? ORDER BY id DESC LIMIT ?",
             (str(user), limit),
         ).fetchall()
         return [dict(row) for row in reversed(rows)]
 
-    def add_dm(self, user, role, content, retention_days=30, max_messages=40):
+    def add_dm(
+        self,
+        user: Union[str, int],
+        role: str,
+        content: str,
+        retention_days: int = 30,
+        max_messages: int = 40,
+    ) -> None:
         if role not in ("user", "assistant"):
             raise ValueError("DM rolü user veya assistant olmalı")
         with self.db:
@@ -140,20 +442,121 @@ class Store:
             )
 
 
-async def broadcast(client, config, store, dry_run=False, engine=None, generate=None):
-    from telethon.errors import FloodWaitError
-    campaign = config["broadcast"]
-    if not campaign["enabled"] or dry_run:
+async def send_manual_broadcast(
+    client: Any,
+    config: Dict[str, Any],
+    store: Store,
+    request_id: Union[str, int],
+) -> None:
+    """Send one fail-closed test pass to the currently selected approved groups."""
+    from telethon.errors import FloodWaitError, ChatWriteForbiddenError, UserBannedInChannelError
+    campaign = effective_broadcast(config)
+    # A manual test may run while recurring announcements are off, but targets
+    # still come exclusively from the approved, selected and writable set.
+    settings = read_panel_settings() or {}
+    if not settings.get("group_ids"):
         return
-    initial_delay = campaign.get("initial_delay_seconds", 30)
-    send_gap = campaign.get("send_gap_seconds", 90)
+    if not campaign["groups"]:
+        return
+    gap = max(60, int(campaign.get("send_gap_seconds", 90)))
+    for index, group in enumerate(campaign["groups"]):
+        chat = int(group["id"])
+        row = store.db.execute("SELECT cursor FROM schedule WHERE chat=?", (chat,)).fetchone()
+        cursor = int(row["cursor"] if row else 0)
+        text = select_message(campaign["messages"], chat, cursor)
+        promotion = None
+        try:
+            entity = await client.get_entity(chat)
+            if not (getattr(entity, "megagroup", False) or entity.__class__.__name__ == "Chat"):
+                raise ValueError("Hedef bir grup değil")
+            latest = effective_broadcast(config)
+            if chat not in {item["id"] for item in latest["groups"]}:
+                store.record_delivery(request_id, chat, text, "skipped", "Grup artık seçili değil")
+                continue
+            if latest.get("growth_campaign"):
+                promotion = GrowthCampaign(BOT_DB).prepare(
+                    chat, group_title=group.get("title"),
+                    persona_text=persona_for_group(latest, chat, cursor),
+                )
+                if promotion is None:
+                    store.record_delivery(request_id, chat, None, "skipped", "Satış kampanyası duraklatıldı veya saat/aralık/limit uygun değil")
+                    continue
+                text = promotion["text"]
+            await client.send_message(entity, text)
+            if promotion:
+                GrowthCampaign(BOT_DB).finish(promotion["id"], "sent")
+            store.record_delivery(request_id, chat, text, "sent")
+            with store.db:
+                store.db.execute(
+                    """INSERT INTO schedule(chat,next_at,cursor) VALUES(?,?,?)
+                       ON CONFLICT(chat) DO UPDATE SET cursor=excluded.cursor,
+                       next_at=MAX(schedule.next_at,excluded.next_at)""",
+                    (chat, time.time() + campaign["interval_seconds"], cursor + 1),
+                )
+        except FloodWaitError as exc:
+            if promotion:
+                GrowthCampaign(BOT_DB).finish(promotion["id"], "failed", "FloodWait")
+            store.record_delivery(request_id, chat, text, "failed", f"FloodWait {int(exc.seconds)} saniye")
+            with store.db:
+                store.db.execute("INSERT OR REPLACE INTO state VALUES('campaign_next_send',?)",
+                                 (int(time.time() + exc.seconds),))
+            break
+        except (ChatWriteForbiddenError, UserBannedInChannelError) as exc:
+            if promotion:
+                GrowthCampaign(BOT_DB).finish(promotion["id"], "failed", type(exc).__name__)
+            disable_unwritable_group(chat)
+            store.record_delivery(request_id, chat, text, "failed", type(exc).__name__)
+        except Exception as exc:
+            # Leave ambiguous network outcomes reserved; never retry immediately.
+            store.record_delivery(request_id, chat, text, "failed", type(exc).__name__)
+        if index < len(campaign["groups"]) - 1:
+            await asyncio.sleep(gap)
+
+
+async def broadcast(
+    client: Any,
+    config: Dict[str, Any],
+    store: Store,
+    dry_run: bool = False,
+    engine: Optional[Any] = None,
+    generate: Optional[Any] = None,
+) -> None:
+    from telethon.errors import FloodWaitError, ChatWriteForbiddenError, UserBannedInChannelError
+    if dry_run:
+        return
+    last_catalog_refresh = 0.0
     while True:
+        campaign = effective_broadcast(config)
+        if time.monotonic() - last_catalog_refresh >= 900:
+            try:
+                await refresh_group_catalog(client)
+            except Exception as exc:
+                log.warning("Baron grup kataloğu güncellenemedi: %s", type(exc).__name__)
+            last_catalog_refresh = time.monotonic()
         now = time.time()
         with store.db:
-            store.db.execute(
-                "INSERT OR REPLACE INTO state VALUES('campaign_heartbeat',?)",
-                (int(now),),
-            )
+            store.db.execute("INSERT OR REPLACE INTO state VALUES('campaign_heartbeat',?)", (int(now),))
+            store.db.execute("INSERT OR REPLACE INTO state VALUES('campaign_panel_version',1)")
+        request = store.db.execute(
+            "SELECT value FROM state WHERE key='manual_broadcast_request'"
+        ).fetchone()
+        processed = store.db.execute(
+            "SELECT value FROM state WHERE key='manual_broadcast_processed'"
+        ).fetchone()
+        if request and (not processed or int(request["value"]) > int(processed["value"])):
+            request_id = int(request["value"])
+            # Reserve before network I/O so a restart never duplicates the test run.
+            with store.db:
+                store.db.execute(
+                    "INSERT OR REPLACE INTO state VALUES('manual_broadcast_processed',?)",
+                    (request_id,),
+                )
+            await send_manual_broadcast(client, config, store, request_id)
+        if not campaign["enabled"] or not campaign["groups"]:
+            await asyncio.sleep(30)
+            continue
+        initial_delay = campaign.get("initial_delay_seconds", 30)
+        send_gap = campaign.get("send_gap_seconds", 90)
         global_row = store.db.execute(
             "SELECT value FROM state WHERE key='campaign_next_send'"
         ).fetchone()
@@ -161,30 +564,56 @@ async def broadcast(client, config, store, dry_run=False, engine=None, generate=
             await asyncio.sleep(min(30, global_row["value"] - now))
             continue
         sent_this_pass = False
-        for index, group in enumerate(campaign["groups"]):
+        scheduled_at = {row["chat"]: row["next_at"] for row in store.db.execute("SELECT chat,next_at FROM schedule")}
+        # Serve oldest due destinations first; a long group list must not starve
+        # its tail when the global gap is longer than one group's repeat cycle.
+        ordered_groups = sorted(campaign["groups"], key=lambda item: scheduled_at.get(item["id"], now))
+        for index, group in enumerate(ordered_groups):
+            current = effective_broadcast(config)
+            if not current["enabled"] or group["id"] not in {item["id"] for item in current["groups"]}:
+                continue
             chat = group["id"]
             row = store.db.execute("SELECT * FROM schedule WHERE chat=?", (chat,)).fetchone()
             now = time.time()
             if row is None:
                 # Stagger a new campaign so startup cannot blast every group at once.
+                stagger_gap = get_next_broadcast_interval(send_gap)
                 with store.db:
                     store.db.execute(
                         "INSERT INTO schedule VALUES(?,?,?)",
-                        (chat, now + initial_delay + index * send_gap, 0),
+                        (chat, now + initial_delay + index * stagger_gap, 0),
                     )
                 continue
             if row and row["next_at"] > now:
                 continue
             cursor = row["cursor"] if row else 0
             # Reserve before sending: a restart or uncertain network result must not spam.
+            next_chat_interval = get_next_broadcast_interval(campaign.get("interval_seconds", 480))
             with store.db:
                 store.db.execute("INSERT OR REPLACE INTO schedule VALUES(?,?,?)",
-                                 (chat, now + campaign["interval_seconds"], cursor))
+                                 (chat, now + next_chat_interval, cursor))
+            promotion = None
             try:
                 entity = await client.get_entity(chat)
                 if not (getattr(entity, "megagroup", False) or entity.__class__.__name__ == "Chat"):
                     raise ValueError("Hedef bir grup değil")
-                if config.get("adaptive", {}).get("enabled"):
+                latest = effective_broadcast(config)
+                if not latest["enabled"] or chat not in {item["id"] for item in latest["groups"]}:
+                    continue
+                if latest.get("growth_campaign"):
+                    promotion = GrowthCampaign(BOT_DB).prepare(
+                        chat, group_title=group.get("title"),
+                        persona_text=persona_for_group(latest, chat, cursor),
+                    )
+                    if promotion is None:
+                        # Recheck window/budget without delaying the first eligible post for hours.
+                        with store.db:
+                            store.db.execute("UPDATE schedule SET next_at=? WHERE chat=?", (time.time()+60, chat))
+                        continue
+                    await client.send_message(entity, promotion["text"])
+                    GrowthCampaign(BOT_DB).finish(promotion["id"], "sent")
+                    store.record_delivery(f"auto-{int(now)}", chat, promotion["text"], "sent")
+                elif config.get("adaptive", {}).get("enabled") and not campaign.get("use_persona_messages"):
                     from services.telegram.baron_adaptive import recent_context
                     if engine is None or generate is None:
                         raise ValueError("Adaptif motor veya GPT üreticisi eksik")
@@ -196,26 +625,44 @@ async def broadcast(client, config, store, dry_run=False, engine=None, generate=
                     sent = await client.send_message(entity, selection.text)
                     engine.record_sent(chat, sent.id, selection)
                 else:
-                    await client.send_message(entity, campaign["messages"][cursor % len(campaign["messages"])])
+                    text = (
+                        select_message(campaign["messages"], chat, cursor)
+                        if campaign.get("use_persona_messages")
+                        else campaign["messages"][cursor % len(campaign["messages"])]
+                    )
+                    await client.send_message(entity, text)
+                    store.record_delivery(f"auto-{int(now)}", chat, text, "sent")
+                next_send_gap = get_next_broadcast_interval(send_gap)
                 with store.db:
                     store.db.execute("UPDATE schedule SET cursor=? WHERE chat=?", (cursor + 1, chat))
                     store.db.execute(
                         "INSERT OR REPLACE INTO state VALUES('campaign_next_send',?)",
-                        (int(time.time() + send_gap),),
+                        (int(time.time() + next_send_gap),),
                     )
                 sent_this_pass = True
             except FloodWaitError as exc:
+                if promotion:
+                    GrowthCampaign(BOT_DB).finish(promotion["id"], "failed", "FloodWait")
+                store.record_delivery(f"auto-{int(now)}", chat, "", "failed", f"FloodWait {int(exc.seconds)} saniye")
                 with store.db:
                     store.db.execute("UPDATE schedule SET next_at=MAX(next_at,?)", (time.time() + exc.seconds,))
+                    store.db.execute("INSERT OR REPLACE INTO state VALUES('campaign_next_send',?)",
+                                     (int(time.time() + exc.seconds),))
                 await asyncio.sleep(exc.seconds)
+            except (ChatWriteForbiddenError, UserBannedInChannelError) as exc:
+                if promotion:
+                    GrowthCampaign(BOT_DB).finish(promotion["id"], "failed", type(exc).__name__)
+                disable_unwritable_group(chat)
+                store.record_delivery(f"auto-{int(now)}", chat, "", "failed", type(exc).__name__)
             except Exception as exc:
+                store.record_delivery(f"auto-{int(now)}", chat, "", "failed", type(exc).__name__)
                 log.warning("Baron grup gönderimi başarısız: chat=%s error=%s", chat, type(exc).__name__)
             if sent_this_pass:
                 break
         await asyncio.sleep(30)
 
 
-def campaign_report(config, store):
+def campaign_report(config: Dict[str, Any], store: Store) -> Dict[str, Any]:
     campaign = config["broadcast"]
     source_rows = store.db.execute(
         "SELECT source, COUNT(*) count, COALESCE(SUM(replies),0) replies, "
@@ -253,118 +700,21 @@ def campaign_report(config, store):
 
 
 class StarsShop:
-    def __init__(self, api, config, store, licenses=None):
-        """licenses: object with extend_license(user_id, days) / deactivate_license(user_id),
-        normally core.license_checker.LicenseChecker. Required for products with license_days."""
-        self.api, self.config, self.store, self.licenses = api, config, store, licenses
-        if licenses is None and any("license_days" in p for p in config["products"].values()):
-            raise ValueError("license_days olan ürünler için lisans yöneticisi gerekli")
+    def __init__(self, api: Callable[..., Any], config: Dict[str, Any], store: Store) -> None:
+        self.api, self.config, self.store = api, config, store
 
-    MAX_DELIVERY_ATTEMPTS = 5
-    DELIVERY_RETRY_SECONDS = 300
-
-    def grant_license(self, row):
-        """Activate or extend the buyer's license once per paid charge (idempotent).
-
-        Extends first and records the grant after: a crash in between can at worst give one
-        extra period on replay, never a paid buyer without a license. Raises on failure so
-        the caller counts it as a failed attempt and retries later."""
-        days = row["license_days"]
-        if not days or self.store.is_refunded(row["charge"]):
-            return
-        if self.store.db.execute("SELECT 1 FROM license_grants WHERE charge=?", (row["charge"],)).fetchone():
-            return
-        self.licenses.extend_license(row["user"], days)
-        with self.store.db:
-            self.store.db.execute("INSERT OR IGNORE INTO license_grants VALUES(?,?,?,?)",
-                                  (row["charge"], row["user"], days, time.time()))
-        log.info("Lisans etkinleştirildi: user=%s days=%s order=%s", row["user"], days, row["id"])
-
-    async def deliver(self, row):
-        if self.store.is_refunded(row["charge"]):
-            return
-        self.grant_license(row)
+    async def deliver(self, row: Union[sqlite3.Row, Dict[str, Any]]) -> None:
         if row["delivered"]:
             return
         await self.api("sendMessage", chat_id=row["user"], text=row["content"], protect_content=True)
         with self.store.db:
-            self.store.db.execute("UPDATE orders SET delivered=1 WHERE id=?", (row["id"],))
+            self.store.db.execute("UPDATE orders SET delivered=1, status='delivered' WHERE id=?", (row["id"],))
 
-    async def try_deliver(self, row):
-        """Deliver without letting one unreachable buyer block the whole update queue.
+    async def refund(self, charge_id: str, reason: str = "customer_request") -> Dict[str, Any]:
+        """Calls Telegram refundStarPayment and updates sales ledger + revokes entitlements."""
+        return await self.store.ledger.process_refund(charge_id, reason=reason, api_caller=self.api)
 
-        The paid charge is already stored, so a failure here is retried later by
-        redeliver() or by the buyer's /orders command instead of raising."""
-        try:
-            await self.deliver(row)
-        except Exception as exc:
-            with self.store.db:
-                self.store.db.execute(
-                    "INSERT INTO delivery_state(order_id,attempts,last_attempt) VALUES(?,1,?) "
-                    "ON CONFLICT(order_id) DO UPDATE SET attempts=attempts+1, last_attempt=excluded.last_attempt",
-                    (row["id"], time.time()),
-                )
-            log.warning("Stars teslimatı başarısız: order=%s error=%s", row["id"], type(exc).__name__)
-
-    async def redeliver(self, now=None):
-        """Retry paid-but-undelivered orders; after too many failures hand them to the operator."""
-        now = time.time() if now is None else now
-        rows = self.store.db.execute(
-            "SELECT o.* FROM orders o LEFT JOIN delivery_state d ON d.order_id=o.id "
-            "WHERE o.charge IS NOT NULL "
-            "AND (o.delivered=0 OR (o.license_days IS NOT NULL "
-            "AND NOT EXISTS (SELECT 1 FROM license_grants g WHERE g.charge=o.charge))) "
-            "AND NOT EXISTS (SELECT 1 FROM refunds r WHERE r.charge=o.charge) "
-            "AND COALESCE(d.attempts,0)<? AND COALESCE(d.last_attempt,0)<=?",
-            (self.MAX_DELIVERY_ATTEMPTS, now - self.DELIVERY_RETRY_SECONDS),
-        ).fetchall()
-        for row in rows:
-            await self.try_deliver(row)
-            state = self.store.db.execute(
-                "SELECT attempts FROM delivery_state WHERE order_id=?", (row["id"],)
-            ).fetchone()
-            if state and state["attempts"] >= self.MAX_DELIVERY_ATTEMPTS:
-                self.store.record_issue(
-                    {"telegram_payment_charge_id": row["charge"], "total_amount": row["stars"],
-                     "invoice_payload": row["id"]},
-                    row["user"], "delivery_failed")
-                log.error("Stars teslimatı %s denemede başarısız, operatör gerekli: order=%s",
-                          self.MAX_DELIVERY_ATTEMPTS, row["id"])
-
-    async def refund(self, charge):
-        """Refund a Stars payment by charge id. Returns False if it was already refunded."""
-        order = self.store.db.execute("SELECT user, license_days FROM orders WHERE charge=?", (charge,)).fetchone()
-        issue = None if order else self.store.db.execute(
-            "SELECT user FROM payment_issues WHERE charge=?", (charge,)).fetchone()
-        owner = order or issue
-        if not owner:
-            raise ValueError("Bu ödeme kimliği için sipariş veya kayıtlı sorun yok")
-        if self.store.is_refunded(charge):
-            return False
-        await self.api("refundStarPayment", user_id=owner["user"], telegram_payment_charge_id=charge)
-        with self.store.db:
-            self.store.db.execute("INSERT OR IGNORE INTO refunds VALUES(?,?)", (charge, time.time()))
-        granted = order and order["license_days"] and self.licenses is not None and self.store.db.execute(
-            "SELECT 1 FROM license_grants WHERE charge=?", (charge,)).fetchone()
-        if granted:
-            # The money is already back, so a failure here must not hide the refund; log it loudly.
-            try:
-                self.licenses.deactivate_license(order["user"])
-            except Exception as exc:
-                log.error("İade edildi ama lisans kapatılamadı: user=%s error=%s", order["user"], type(exc).__name__)
-        return True
-
-    def record_failed_update(self, update, exc):
-        """Last resort for an update that kept failing: never lose a paid charge."""
-        message = update.get("message", {})
-        payment = message.get("successful_payment")
-        if payment:
-            self.store.record_issue(payment, message.get("from", {}).get("id"),
-                                    f"update_failed:{type(exc).__name__}")
-        log.error("Güncelleme %s atlandı (%s)%s", update.get("update_id"), type(exc).__name__,
-                  "; ödeme kaydı payment_issues tablosuna alındı" if payment else "")
-
-    async def update(self, update):
+    async def update(self, update: Dict[str, Any]) -> None:
         query = update.get("pre_checkout_query")
         if query:
             valid = self.config["sales_enabled"] and self.store.validate(query, query["from"]["id"], checkout=True)
@@ -377,81 +727,56 @@ class StarsShop:
         user = message["from"]["id"]
         payment = message.get("successful_payment")
         if payment:
-            # A payment that cannot be matched is recorded for the operator instead of
-            # raising: raising would keep this update at the head of the queue forever.
-            charge = payment["telegram_payment_charge_id"]
             row = self.store.validate(payment, user)
             if not row:
-                self.store.record_issue(payment, user, "no_matching_order")
-                log.error("Ödeme sipariş ile eşleşmiyor; operatör incelemesi gerekli: charge=%s", charge)
-                return
+                raise ValueError("Ödeme sipariş ile eşleşmiyor; operatör incelemesi gerekli")
+            charge = payment["telegram_payment_charge_id"]
             if row["charge"] and row["charge"] != charge:
-                self.store.record_issue(payment, user, "order_has_other_charge")
-                log.error("Siparişin farklı bir ödeme kaydı var: order=%s charge=%s", row["id"], charge)
+                raise ValueError("Siparişin farklı bir ödeme kaydı var")
+
+            # Idempotent apply via ledger
+            applied = self.store.ledger.apply_successful_payment(payment, user)
+            if applied.get("status") == "already_processed":
+                await self.deliver(row)
                 return
-            taken = self.store.db.execute("SELECT id FROM orders WHERE charge=?", (charge,)).fetchone()
-            if taken and taken["id"] != row["id"]:
-                self.store.record_issue(payment, user, "charge_used_by_other_order")
-                log.error("Ödeme kimliği başka siparişte kayıtlı: charge=%s", charge)
-                return
+
             with self.store.db:
-                self.store.db.execute("UPDATE orders SET charge=? WHERE id=?", (charge, row["id"]))
-            row = self.store.db.execute("SELECT * FROM orders WHERE id=?", (row["id"],)).fetchone()
-            await self.try_deliver(row)
+                self.store.db.execute("UPDATE orders SET charge=?, status='paid' WHERE id=?", (charge, row["id"]))
+            await self.deliver(row)
+            self.store.ledger.mark_delivered(row["id"])
             return
-        if str(user) == str(self.config.get("paid_media_operator_telegram_id", "")):
-            photos = message.get("photo")
-            video = message.get("video")
-            if photos or video:
-                kind, file_id = ("photo", photos[-1]["file_id"]) if photos else ("video", video["file_id"])
-                await self.api("sendMessage", chat_id=user, text=f"{kind} {file_id}")
-                return
+
         text = message.get("text", "")
         command, _, argument = text.partition(" ")
         command = command.split("@")[0]
+
+        if command == "/start":
+            self.store.ledger.track_event("bot_started", user_id=user)
+        elif command in ("/shop", "/katalog", "/magaza"):
+            self.store.ledger.track_event("offer_viewed", user_id=user)
+
         if command == "/paysupport":
             reply = self.config["support"] or "Satış henüz açık değil."
         elif command == "/orders":
             rows = self.store.db.execute("SELECT * FROM orders WHERE user=? AND charge IS NOT NULL", (user,)).fetchall()
             for row in rows:
-                await self.try_deliver(row)
+                if row:
+                    await self.deliver(row)
             reply = "Ödenmiş siparişlerin kontrol edildi." if rows else "Ödenmiş siparişin bulunmuyor."
         elif command == "/buy" and self.config["sales_enabled"]:
-            product = self.config["products"].get(argument.strip())
+            arg = argument.strip()
+            product = self.config["products"].get(arg)
             if product:
-                payload = self.store.order(user, product)
+                payload = self.store.order(user, product, campaign_id="shop", product_id=arg)
                 await self.api("sendInvoice", chat_id=user, title=product["title"],
                                description=product["description"], payload=payload, currency="XTR",
                                prices=[{"label": product["title"], "amount": product["stars"]}],
                                start_parameter="shop")
                 return
             reply = "Ürün bulunamadı. /shop ile kataloğa bakabilirsin."
+
         else:
-            reply = "Baron içerik mağazası. Destek: /paysupport · Siparişler: /orders\n"
+            self.store.ledger.track_event("offer_viewed", user_id=user)
+            reply = f"{self.config.get('shop_title', 'Baron içerik mağazası')}. Destek: /paysupport · Siparişler: /orders\n"
             reply += "\n".join(f"{p['title']} — {p['stars']} ⭐ · /buy {key}" for key, p in self.config["products"].items()) if self.config["sales_enabled"] else "Satış henüz açık değil."
-        if command == "/start" and self.config.get("paid_media_panel_url", "").startswith("https://"):
-            await self.api("sendMessage", chat_id=user, text=reply, reply_markup={"inline_keyboard": [[{"text": "⭐ Premium İçerik Studio", "url": self.config["paid_media_panel_url"]}]]})
-        else:
-            await self.api("sendMessage", chat_id=user, text=reply)
-
-
-MAX_UPDATE_FAILURES = 3
-
-
-async def process_update(shop, update, failures):
-    """Run one Telegram update so a single bad update can never stall the queue.
-
-    Returns when the polling offset may advance. While retries remain the original
-    exception is re-raised (the caller sleeps and fetches the same update again);
-    after MAX_UPDATE_FAILURES the update is recorded for the operator and skipped."""
-    update_id = update["update_id"]
-    try:
-        await shop.update(update)
-    except Exception as exc:
-        failures[update_id] = failures.get(update_id, 0) + 1
-        if failures[update_id] < MAX_UPDATE_FAILURES:
-            raise
-        failures.pop(update_id)
-        shop.record_failed_update(update, exc)
-    else:
-        failures.pop(update_id, None)
+        await self.api("sendMessage", chat_id=user, text=reply)

@@ -23,6 +23,7 @@ import time
 from datetime import datetime
 from typing import Dict, Any, Optional, List, Tuple
 import structlog
+from telethon import TelegramClient
 import os
 import sys
 
@@ -32,6 +33,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 # Character Engine imports
 from character_engine import (
     CharacterManager,
+    CharacterConfig,
     GPTReplyGenerator,
     PersonalityRouter,
     FallbackReplyManager,
@@ -45,6 +47,13 @@ from utilities.humanizer import create_humanizer
 from core.advanced_ai_manager import advanced_ai_manager, AITaskType, AIPriority
 from core.user_analyzer import babagavat_user_analyzer
 from utilities.log_utils import log_event
+
+# Analytics logger import
+try:
+    from core.analytics_logger import log_character_event
+except ImportError:
+    def log_character_event(character_id: str, event_type: str, metadata: Optional[Dict[str, Any]] = None) -> None:
+        log_event(character_id, f"{event_type}: {metadata}")
 
 # Behavioral tracker import
 try:
@@ -65,17 +74,19 @@ fallback_manager = FallbackReplyManager()
 memory_tracker = MemoryContextTracker()
 
 # Load Lara character
-lara_character = character_manager.load_character("lara")
-if not lara_character:
+_character = character_manager.load_character("lara")
+if not _character:
     logger.error("❌ Lara karakteri yüklenemedi!")
     # Fallback config
-    lara_character = character_manager.create_character(
+    _character = character_manager.create_character(
         username="lara",
         name="Lara",
         system_prompt="Sen Lara, yarı Rus kökenli baştan çıkarıcı bir karaktersin.",
         reply_mode="hybrid",
         tone="flirty"
     )
+
+lara_character: CharacterConfig = _character
 
 # Humanizer instance
 lara_humanizer = create_humanizer("lara")
@@ -84,7 +95,7 @@ logger.info(f"✅ Lara karakteri yüklendi - Mode: {lara_character.reply_mode}, 
 
 # ==================== ADMIN COMMANDS ====================
 
-async def handle_admin_commands(client, sender, message_text: str) -> Optional[str]:
+async def handle_admin_commands(client: TelegramClient, sender: Any, message_text: str) -> Optional[str]:
     """Admin komutlarını işle"""
     
     # Admin kontrolü (buraya admin user ID'leri eklenebilir)
@@ -157,7 +168,7 @@ async def handle_admin_commands(client, sender, message_text: str) -> Optional[s
 
 # ==================== MAIN HANDLER WITH CHARACTER ENGINE ====================
 
-async def handle_lara_dm_v2(client, sender, message_text: str) -> bool:
+async def handle_lara_dm_v2(client: TelegramClient, sender: Any, message_text: str) -> bool:
     """
     Lara DM mesajlarını Character Engine ile işle
     
@@ -381,7 +392,7 @@ async def handle_lara_dm_v2(client, sender, message_text: str) -> bool:
         logger.info(f"✅ Lara yanıt gönderildi: {final_reply[:50]}...")
         
         # Analytics
-        log_event("lara_bot_v2", "dm_handled", {
+        log_character_event("lara_bot_v2", "dm_handled", {
             "user_id": user_id,
             "reply_mode": current_character.reply_mode,
             "message_length": len(message_text),
@@ -395,7 +406,12 @@ async def handle_lara_dm_v2(client, sender, message_text: str) -> bool:
         logger.error(f"❌ Lara DM handler error: {e}")
         return False
 
-async def schedule_fallback_reply(client, sender, user_id: str, character):
+async def schedule_fallback_reply(
+    client: TelegramClient,
+    sender: Any,
+    user_id: str,
+    character: CharacterConfig
+) -> None:
     """ManualPlus mode için fallback yanıt zamanla"""
     try:
         # 60 saniye bekle
@@ -439,7 +455,7 @@ async def schedule_fallback_reply(client, sender, user_id: str, character):
 
 # ==================== GROUP MESSAGE HANDLER ====================
 
-async def handle_lara_group_message_v2(client, event, username: str) -> bool:
+async def handle_lara_group_message_v2(client: TelegramClient, event: Any, username: str) -> bool:
     """Grup mesajlarını Character Engine ile işle"""
     try:
         sender = await event.get_sender()
@@ -456,6 +472,13 @@ async def handle_lara_group_message_v2(client, event, username: str) -> bool:
         # Kısa ve öz grup yanıtları için özel prompt
         group_character = character_manager.get_active_character() or lara_character
         
+        templates = [
+            "Canım bana DM'den yaz, orada daha rahat konuşuruz 💋",
+            "Burada değil tatlım, gel özele 😘",
+            "DM'ye gel, sana özel şeyler var 🔥",
+            "Özelden konuşalım canım ✨"
+        ]
+        
         # Grup için daha kısa yanıtlar
         if gpt_generator.client:
             # Basit GPT yanıt (grup için optimize)
@@ -471,18 +494,14 @@ async def handle_lara_group_message_v2(client, event, username: str) -> bool:
                 temperature=0.9
             )
             
-            reply = response.choices[0].message.content.strip()
-            
-            # Emoji ekle
-            reply += f" {random.choice(['💋', '😘', '🔥', '✨'])}"
+            content = (response.choices[0].message.content or "").strip() if (response.choices and response.choices[0].message) else ""
+            if content:
+                # Emoji ekle
+                reply = f"{content} {random.choice(['💋', '😘', '🔥', '✨'])}"
+            else:
+                reply = random.choice(templates)
         else:
             # Template yanıt
-            templates = [
-                "Canım bana DM'den yaz, orada daha rahat konuşuruz 💋",
-                "Burada değil tatlım, gel özele 😘",
-                "DM'ye gel, sana özel şeyler var 🔥",
-                "Özelden konuşalım canım ✨"
-            ]
             reply = random.choice(templates)
         
         # Humanizer ile yanıt (gruplar için daha hızlı)

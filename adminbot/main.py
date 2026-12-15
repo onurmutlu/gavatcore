@@ -1,5 +1,3 @@
-from infrastructure.config.logger import get_logger
-
 #!/usr/bin/env python3
 """
 🤖 GavatCore Admin Bot 🤖
@@ -17,18 +15,21 @@ Enhanced Features:
 - Graceful shutdown ve resource management
 """
 
-import asyncio
-import logging
 import sys
 import os
+
+# Path düzeltmesi - parent directory'yi sys.path başına ekle
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
+import asyncio
+import logging
 from typing import Dict, Any, Optional, List, Union
 from datetime import datetime, timedelta
 from dataclasses import dataclass
 import structlog
 from contextlib import asynccontextmanager
-
-# Path düzeltmesi - parent directory'yi ekle
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from telethon import TelegramClient, events
 from telethon.tl.types import User, Message
@@ -230,11 +231,14 @@ class AdminBot:
 🔧 **Sistem Durumu**: Online
 🚀 **GavatCore Kernel**: v1.0
 
-**Kullanılabilir Komutlar:**
-• `/status` - Sistem durumu
-• `/stats` - Detaylı istatistikler
-• `/health` - Sağlık kontrolü
-• `/help` - Yardım menüsü
+**Popüler Komutlar:**
+• `/help` - Tüm komutların detaylı listesi
+• `/lisans [user_id] [gün]` - Lisans aktifleştir / süre uzat
+• `/kapat [user_id]` - Lisansı devre dışı bırak
+• `/durum [user_id]` - Lisans ve profil durumunu kontrol et
+• `/panel @username` - Kullanıcı kontrol panelini aç
+• `/status` - Bot çalışma metrikleri ve uptime
+• `/health` - Sistem sağlık kontrolü
 
 🎯 **Admin Yetkilendirmesi**: ✅ Onaylandı
 """
@@ -245,12 +249,13 @@ class AdminBot:
             else:
                 self.metrics.unauthorized_access_attempts += 1
                 
-                response = """🤖 **GavatCore Admin Bot**
+                response = f"""🤖 **GavatCore Admin Bot**
 
 ⚠️ **Erişim Reddedildi**
 Bu bot sadece yetkilendirilmiş kullanıcılar içindir.
 
-🔒 Admin erişimi gereklidir.
+🆔 **Sizin Telegram ID'niz**: `{user_id}`
+💡 Bu ID'yi `.env` dosyasındaki `GAVATCORE_ADMIN_ID` ve `AUTHORIZED_USERS` alanlarına ekleyin.
 """
                 
                 logger.warning("🚫 Unauthorized start command attempt", 
@@ -266,7 +271,7 @@ Bu bot sadece yetkilendirilmiş kullanıcılar içindir.
         
         async with self.error_context("status_command", user_id):
             if not self.is_authorized_user(user_id):
-                await event.respond("❌ Bu komut için yetkiniz yok.")
+                await event.respond(f"❌ Bu komut için yetkiniz yok. (Telegram ID: `{user_id}`)")
                 self.metrics.unauthorized_access_attempts += 1
                 return
             
@@ -305,7 +310,7 @@ Bu bot sadece yetkilendirilmiş kullanıcılar içindir.
         
         async with self.error_context("health_command", user_id):
             if not self.is_authorized_user(user_id):
-                await event.respond("❌ Bu komut için yetkiniz yok.")
+                await event.respond(f"❌ Bu komut için yetkiniz yok. (Telegram ID: `{user_id}`)")
                 self.metrics.unauthorized_access_attempts += 1
                 return
             
@@ -347,7 +352,7 @@ Bu bot sadece yetkilendirilmiş kullanıcılar içindir.
         
         async with self.error_context("help_command", user_id):
             if not self.is_authorized_user(user_id):
-                await event.respond("❌ Bu komut için yetkiniz yok.")
+                await event.respond(f"❌ Bu komut için yetkiniz yok. (Telegram ID: `{user_id}`)")
                 self.metrics.unauthorized_access_attempts += 1
                 return
             
@@ -393,7 +398,7 @@ Bu bot sadece yetkilendirilmiş kullanıcılar içindir.
         
         async with self.error_context("unknown_command", user_id):
             if not self.is_authorized_user(user_id):
-                await event.respond("❌ Bu komut için yetkiniz yok.")
+                await event.respond(f"❌ Bu komut için yetkiniz yok. (Telegram ID: `{user_id}`)")
                 self.metrics.unauthorized_access_attempts += 1
                 return
             
@@ -443,23 +448,29 @@ Bu bot sadece yetkilendirilmiş kullanıcılar içindir.
             self.metrics.messages_processed += 1
             await self.handle_health_command(event)
         
-        @self.client.on(events.NewMessage(pattern='/help'))
-        async def help_handler(event):
-            self.metrics.messages_processed += 1
-            await self.handle_help_command(event)
-        
-        # Catch-all handler for other messages
+        # Catch-all handler for other commands and messages
         @self.client.on(events.NewMessage)
         async def message_handler(event):
-            # Skip if already handled by command handlers
-            if event.raw_text and event.raw_text.startswith('/'):
-                known_commands = ['/start', '/status', '/stats', '/health', '/help']
-                if not any(event.raw_text.startswith(cmd) for cmd in known_commands):
-                    self.metrics.messages_processed += 1
-                    await self.handle_unknown_command(event)
+            if not event.raw_text:
+                return
+            text = event.raw_text.strip()
+            
+            # Skip messages already handled by specific command handlers
+            first_word = text.split()[0].lower() if text.split() else ""
+            if first_word in ['/start', '/status', '/stats', '/health']:
+                return
+            
+            self.metrics.messages_processed += 1
+            
+            if text.startswith('/'):
+                try:
+                    from adminbot.commands import handle_admin_command
+                    await handle_admin_command(self.client, event)
+                    self.metrics.commands_executed += 1
+                except Exception as e:
+                    logger.error("Admin command error", error=str(e), exc_info=True)
+                    await event.respond(f"❌ Komut işlenirken hata oluştu: {e}")
             else:
-                # Non-command message
-                self.metrics.messages_processed += 1
                 await self.handle_unknown_command(event)
         
         logger.info("📋 Event handlers configured")

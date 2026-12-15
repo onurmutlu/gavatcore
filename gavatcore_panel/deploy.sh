@@ -57,7 +57,6 @@ fi
 echo -e "${BLUE}🏗️ Building web app...${NC}"
 flutter build web \
     --release \
-    --web-renderer canvaskit \
     --dart-define=API_BASE_URL="$API_BASE_URL" \
     --dart-define=WS_URL="$WS_URL" \
     --dart-define=USE_MOCK_DATA="$USE_MOCK_DATA" \

@@ -7,7 +7,7 @@ from infrastructure.config.logger import get_logger
 import json
 import os
 from datetime import datetime, timedelta
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, cast
 from dataclasses import dataclass, field, asdict
 import logging
 
@@ -48,10 +48,18 @@ class TokenUsageLogger:
         # Claude modeller (tahmini)
         "claude-3-opus": {"prompt": 0.015, "completion": 0.075},
         "claude-3-sonnet": {"prompt": 0.003, "completion": 0.015},
-        "claude-3-haiku": {"prompt": 0.00025, "completion": 0.00125}
+        "claude-3-haiku": {"prompt": 0.00025, "completion": 0.00125},
+
+        # xAI / Grok modeller
+        "grok-4.6": {"prompt": 0.002, "completion": 0.01},
+        "grok-2": {"prompt": 0.002, "completion": 0.01},
+        "grok-2-1212": {"prompt": 0.002, "completion": 0.01},
+        "grok-2-mini": {"prompt": 0.0002, "completion": 0.001},
+        "grok-beta": {"prompt": 0.005, "completion": 0.015},
+        "grok-vision-beta": {"prompt": 0.01, "completion": 0.02}
     }
     
-    def __init__(self, log_dir: str = "logs/token_usage"):
+    def __init__(self, log_dir: str = "logs/token_usage") -> None:
         self.log_dir = log_dir
         os.makedirs(log_dir, exist_ok=True)
         
@@ -77,7 +85,11 @@ class TokenUsageLogger:
             if os.path.exists(self.current_log_file):
                 with open(self.current_log_file, 'r') as f:
                     data = json.load(f)
-                    return data.get("summary", self._create_empty_summary())
+                    if isinstance(data, dict):
+                        summary = data.get("summary")
+                        if isinstance(summary, dict):
+                            return cast(Dict[str, Any], summary)
+                    return self._create_empty_summary()
             else:
                 return self._create_empty_summary()
         except Exception as e:
@@ -165,9 +177,12 @@ class TokenUsageLogger:
     def _calculate_cost(self, model: str, prompt_tokens: int, completion_tokens: int) -> float:
         """Maliyet hesapla"""
         if model not in self.MODEL_COSTS:
-            logger.warning(f"⚠️ Bilinmeyen model: {model}, default maliyet kullanılıyor")
-            # Default olarak GPT-3.5 maliyeti
-            costs = self.MODEL_COSTS["gpt-3.5-turbo"]
+            if "grok" in model.lower():
+                costs = self.MODEL_COSTS.get("grok-4.6", {"prompt": 0.002, "completion": 0.01})
+            else:
+                logger.warning(f"⚠️ Bilinmeyen model: {model}, default maliyet kullanılıyor")
+                # Default olarak GPT-3.5 maliyeti
+                costs = self.MODEL_COSTS["gpt-3.5-turbo"]
         else:
             costs = self.MODEL_COSTS[model]
         
@@ -260,13 +275,16 @@ class TokenUsageLogger:
         if os.path.exists(log_file):
             with open(log_file, 'r') as f:
                 data = json.load(f)
-                return data.get("summary", {})
+                if isinstance(data, dict):
+                    summary = data.get("summary")
+                    if isinstance(summary, dict):
+                        return cast(Dict[str, Any], summary)
         
         return {}
     
     def get_monthly_stats(self, year: int, month: int) -> Dict[str, Any]:
         """Aylık istatistikleri topla"""
-        monthly_stats = {
+        monthly_stats: Dict[str, Any] = {
             "month": f"{year}-{month:02d}",
             "total_requests": 0,
             "total_tokens": 0,

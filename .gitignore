@@ -11,11 +11,15 @@ venv/
 ENV/
 .mypy_cache/
 .pytest_cache/
+.dart_tool/
 .coverage
 htmlcov/
 .tox/
 .nox/
 .hypothesis/
+node_modules/
+.flutter-plugins
+.flutter-plugins-dependencies
 
 # IDE ve Editör Dosyaları
 .idea/
@@ -31,6 +35,8 @@ logs/*
 sessions/*
 !sessions/.gitkeep
 downloads/
+data/runtime/*
+!data/runtime/.gitkeep
 
 # Environment ve hassas runtime config
 env.conf

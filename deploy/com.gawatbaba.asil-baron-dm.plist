@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.gawatbaba.asil-baron-dm</string>
+  <key>ProgramArguments</key><array>
+    <string>/Users/onurmutlu/code/gavatcore/.venv/bin/python</string>
+    <string>-m</string><string>launchers.asil_baron_dm_worker</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/onurmutlu/code/gavatcore</string>
+  <key>EnvironmentVariables</key><dict>
+    <key>ASILBARON_DM_DEBOUNCE_SECONDS</key><string>30</string>
+    <key>ASILBARON_DM_MAX_REPLIES_PER_HOUR</key><string>6</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/private/tmp/gawatbaba-asil-baron-dm.log</string>
+  <key>StandardErrorPath</key><string>/private/tmp/gawatbaba-asil-baron-dm.err.log</string>
+</dict></plist>

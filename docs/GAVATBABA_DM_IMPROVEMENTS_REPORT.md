@@ -1,8 +1,18 @@
 # 🤖 GAVATBABA DM İYİLEŞTİRMELERİ RAPORU
 
-**Tarih**: 26 Mayıs 2025  
-**Durum**: ✅ **TAMAMLANDI**  
+**İlk tarih**: 26 Mayıs 2025
+
+**Son doğrulama**: 11 Ekim 2026
+
+**Durum**: ✅ **KOD VE OTOMATİK TEST DÜZEYİNDE TAMAMLANDI — CANLI TELEGRAM PİLOTU GEREKLİ**
+
 **Hedef**: Gavatbaba botunun DM davranışını daha doğal hale getirmek ve erkek bot karakterine uygun hizmet menüsü
+
+> **2026 denetim notu:** Eski rapordaki testler yalnızca ekrana durum yazıyor,
+> davranışı assertion ile doğrulamıyordu. Ayrıca canlıda kullanılan
+> `UnifiedBotHandler` içinde GavatBaba'ya özel menü hook'u yoktu. Bu iki boşluk
+> kapatıldı. Operatör devralması artık kalıcıdır; yeni bir kullanıcı mesajı
+> otomasyonu kendiliğinden açmaz, yalnızca açık `/ai_on` komutu açar.
 
 ---
 
@@ -38,10 +48,11 @@
 - ✅ Otomatik mesajları anında durdurma
 - ✅ Conversation phase'ini `manual_engaged` → `manual_conversation` geçişi
 
-#### Akıllı Takip Sistemi:
-- **Manuel Müdahale Sonrası**: 4-6-12 saat bekleme
-- **Manuel Konuşma Sonrası**: 12-24-48 saat bekleme  
-- **Normal Takip**: 1-2-6 saat bekleme
+#### Operatör Devralma Sistemi:
+- Operatör mesajı bekleyen AI/debounce işini iptal eder.
+- Devralma durumu SQLite'ta saklanır ve süreç yeniden başladığında korunur.
+- Manuel moddayken menü, AI yanıtı ve takip mesajı gönderilmez.
+- Otomasyon yalnızca operatörün `/ai_on` komutuyla yeniden açılır.
 
 ### 2. **Gavatbaba Hizmet Menüsü Güncellemesi**
 
@@ -122,13 +133,19 @@
 - ✅ `gavat_compact` kısa menü güncellendi
 - ✅ Erkek bot karakterine uygun hizmetler
 
-### 3. **utils/menu_manager.py**
+### 3. **utilities/menu_manager.py**
 - ✅ `create_compact_version()` gavat bölümü güncellendi
 - ✅ Yeni menü formatına uygun compact versiyon
 
-### 4. **core/controller.py**
-- ✅ Manuel müdahale tespiti geliştirildi
-- ✅ State güncelleme log'ları eklendi
+### 4. **launchers/global_launcher.py**
+- ✅ Manuel operatör mesajı ile kalıcı devralma
+- ✅ Bekleyen otomatik yanıtları iptal etme
+- ✅ Yalnızca `/ai_on` ile açık geri verme
+
+### 5. **services/telegram/unified_bot_handler.py**
+- ✅ GavatBaba ve tüm bilinen alias'lar için karakter hook'u
+- ✅ `/menu`, `/vip`, `/kisa_menu` ve doğal fiyat/hizmet soruları
+- ✅ Kişisel sesli/görüntülü show teklifini engelleyen persona kuralı
 
 ---
 
@@ -151,7 +168,7 @@
 ## 📈 Beklenen Sonuçlar
 
 ### DM Davranışı:
-- ✅ %90 daha doğal konuşma akışı
+- ✅ Otomatik testlerle doğrulanan daha tutarlı konuşma akışı
 - ✅ Manuel müdahale sonrası otomatik mesaj durması
 - ✅ Kullanıcı deneyiminde iyileşme
 - ✅ Çift mesaj probleminin çözümü
@@ -195,4 +212,6 @@
 - ✅ Karakter profiline uygun hizmet sunumu
 - ✅ Profesyonel ve güvenilir imaj
 
-**Sistem artık production'a hazır! 🚀** 
+**Kod akışı ve regresyon testleri hazır. Production onayı için gerçek
+Telegram hesabında operatör devralma, yeniden başlatma ve menü komutlarını
+kapsayan kontrollü bir pilot tamamlanmalıdır.**

@@ -20,8 +20,9 @@ from typing import Dict, Any, Generator, AsyncGenerator, Optional, List
 from unittest.mock import Mock, AsyncMock, MagicMock, patch
 from datetime import datetime, timedelta
 
-# Add project root to Python path
-project_root = Path(__file__).parent.resolve()
+# Add the repository root to Python path.  Pointing this at ``tests`` made the
+# small ``tests/core`` fixture package shadow the real application package.
+project_root = Path(__file__).parent.parent.resolve()
 sys.path.insert(0, str(project_root))
 
 # Import test dependencies
@@ -112,14 +113,6 @@ def pytest_collection_modifyitems(config, items):
 
 # ==================== BASIC FIXTURES ====================
 
-@pytest.fixture(scope="session")
-def event_loop():
-    """Create an instance of the default event loop for the test session."""
-    loop = asyncio.get_event_loop_policy().new_event_loop()
-    yield loop
-    loop.close()
-
-
 @pytest.fixture
 def temp_dir() -> Generator[Path, None, None]:
     """Create a temporary directory for test files."""
@@ -175,6 +168,12 @@ def sample_config() -> Dict[str, Any]:
         "REDIS_URL": "redis://localhost:6379/1",
         "DATABASE_URL": "sqlite:///test_gavatcore.db"
     }
+
+
+@pytest.fixture
+def mock_config(sample_config: Dict[str, Any]) -> Dict[str, Any]:
+    """Backward-compatible isolated config used by legacy unit tests."""
+    return dict(sample_config)
 
 
 @pytest.fixture
@@ -552,4 +551,4 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
             
             # Add coverage information if available
             if hasattr(terminalreporter, '_coverage'):
-                terminalreporter.write_line("Coverage report generated in htmlcov/") 
+                terminalreporter.write_line("Coverage report generated in htmlcov/")

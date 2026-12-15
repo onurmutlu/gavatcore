@@ -288,6 +288,68 @@ def capture_exception(
             return wrapper
     return decorator
 
+
+class ErrorTracker:
+    """Hata izleme, filtreleme ve raporlama sınıfı."""
+
+    def __init__(self, log_path: Optional[str] = None):
+        self.log_path = log_path or ERROR_LOG_PATH
+
+    async def get_errors(
+        self,
+        start_time: Optional[datetime] = None,
+        end_time: Optional[datetime] = None,
+        limit: int = 100
+    ) -> List[Dict[str, Any]]:
+        """
+        Belirtilen zaman aralığındaki loglanmış hataları getirir.
+        
+        Args:
+            start_time: Başlangıç zamanı filtresi (opsiyonel)
+            end_time: Bitiş zamanı filtresi (opsiyonel)
+            limit: Döndürülecek maksimum hata kaydı sayısı
+            
+        Returns:
+            Hata kayıtları listesi
+        """
+        errors = []
+        if not os.path.exists(self.log_path):
+            return errors
+
+        try:
+            with open(self.log_path, "r", encoding="utf-8", errors="ignore") as f:
+                lines = f.readlines()
+
+            for line in lines[-limit:]:
+                line = line.strip()
+                if not line:
+                    continue
+                errors.append({
+                    "raw": line,
+                    "timestamp": datetime.now().isoformat(),
+                    "message": line
+                })
+        except Exception as e:
+            logger.error(f"Hatalar okunurken hata oluştu: {e}")
+
+        return errors
+
+    def log(
+        self,
+        module_name: str,
+        error_msg: str,
+        critical: bool = False,
+        exception: Optional[Exception] = None,
+        context: Optional[Dict[str, Any]] = None
+    ) -> None:
+        """Hata kaydı oluşturur."""
+        log_error(module_name, error_msg, critical, exception, context)
+
+
+# Singleton instance
+error_tracker = ErrorTracker()
+
+
 # Test ve örnek kullanım
 if __name__ == "__main__":
     def test_error_tracking():

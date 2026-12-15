@@ -308,8 +308,8 @@ class GavatCoreSystemLauncher:
                 bot_configs = {
                     "lara": {
                         "persona_file": "data/personas/yayincilara.json",
-                        "phone": "+905382617727",
-                        "display_name": "Lara - Flörtöz Yayıncı"
+                        "phone": "+15157448533",
+                        "display_name": "Yayıncı Lara (@yayincilaraniz)"
                     },
                     "babagavat": {
                         "persona_file": "data/personas/babagavat.json", 

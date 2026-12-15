@@ -77,13 +77,26 @@ class LaraBotLauncher:
             if os.path.exists(persona_file):
                 with open(persona_file, 'r', encoding='utf-8') as f:
                     persona = json.load(f)
-                phone = persona.get('phone', '+905382617727')
-                clean_phone = phone.replace('+', '')
+                phone = persona.get('phone', '+15157448533')
+                clean_phone = phone.replace('+', '').replace(' ', '').replace('-', '')
                 session_file = f"sessions/_{clean_phone}"
                 logger.info(f"📱 Persona telefon: {phone} -> Session: {session_file}")
             else:
-                session_file = "sessions/_905382617727"
+                session_file = "sessions/_15157448533"
                 logger.info(f"📱 Default session kullanılıyor: {session_file}")
+            
+            # Check alternative session file locations
+            if not os.path.exists(f"{session_file}.session"):
+                for alt_session in [
+                    "sessions/_15157448533.session",
+                    "sessions/yayincilaraniz.session",
+                    "sessions/yayincilara.session",
+                    "sessions/_905382617727.session"
+                ]:
+                    if os.path.exists(alt_session):
+                        session_file = alt_session.replace(".session", "")
+                        logger.info(f"📱 Mevcut alternatif session bulundu: {session_file}")
+                        break
             
             os.makedirs("sessions", exist_ok=True)
             

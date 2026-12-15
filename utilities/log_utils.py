@@ -1,5 +1,3 @@
-from infrastructure.config.logger import get_logger
-
 #!/usr/bin/env python3
 """
 Log Utilities - Loglama yardımcı fonksiyonları
@@ -11,13 +9,16 @@ import portalocker  # pip install portalocker
 import re
 import structlog
 import asyncio
+from infrastructure.config.logger import get_logger
+
+__all__ = ["log_event", "get_logs", "search_logs", "get_log_stats", "log_event_async"]
 
 LOGS_DIR = "logs"
 MAX_LOG_SIZE = 5 * 1024 * 1024  # 5 MB
 
 logger = structlog.get_logger("gavatcore.log_utils")
 
-def log_event(user_id_or_username: str, text: str, level: str = "INFO"):
+def log_event(user_id_or_username: str, text: str, level: str = "INFO") -> None:
     """
     Kullanıcının log dosyasına zaman damgalı bir olay ekler.
     """

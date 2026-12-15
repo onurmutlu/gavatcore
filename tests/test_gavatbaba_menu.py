@@ -1,152 +1,71 @@
-#!/usr/bin/env python3
-# tests/test_gavatbaba_menu.py
+from types import SimpleNamespace
 
-import sys
-import os
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import pytest
 
+from services.telegram.unified_bot_handler import GavatBabaHook, UnifiedBotHandler
 from utilities.menu_manager import ShowMenuManager
-import json
-from pathlib import Path
 
-def test_gavatbaba_menu():
-    """Gavatbaba'nın güncellenmiş show menüsünü test et"""
-    
-    print("🎭 GAVATBABA SHOW MENÜ TEST")
-    print("=" * 40)
-    
-    # Debug: Dosya yolu kontrolü
-    print("🔍 DEBUG: Dosya yolu kontrolü:")
-    print("-" * 40)
-    
-    # Current working directory
-    cwd = os.getcwd()
-    print(f"   Current working directory: {cwd}")
-    
-    # Menu dosya yolu
-    menu_file = Path("data/show_menus.json")
-    print(f"   Menu file path: {menu_file}")
-    print(f"   Menu file exists: {menu_file.exists()}")
-    print(f"   Menu file absolute: {menu_file.absolute()}")
-    
-    # Dosyayı manuel yükle
-    if menu_file.exists():
-        try:
-            with open(menu_file, "r", encoding="utf-8") as f:
-                menu_data = json.load(f)
-            print(f"   ✅ Dosya başarıyla yüklendi")
-            print(f"   📊 Menü keys: {list(menu_data.keys())}")
-            
-            # Gavat menüsü var mı
-            if "gavat_show_menu" in menu_data:
-                gavat_menu = menu_data["gavat_show_menu"]
-                print(f"   ✅ gavat_show_menu bulundu")
-                print(f"   📊 İçerik uzunluğu: {len(gavat_menu.get('content', ''))}")
-            else:
-                print(f"   ❌ gavat_show_menu bulunamadı")
-                
-        except Exception as e:
-            print(f"   ❌ Dosya yükleme hatası: {e}")
-    
-    print("\n" + "=" * 40)
-    
-    menu_manager = ShowMenuManager()
-    
-    # Debug: Menu manager'ın dosya yolu
-    print(f"🔍 Menu manager file path: {menu_manager.menu_file}")
-    print(f"🔍 Menu manager file exists: {menu_manager.menu_file.exists()}")
-    print(f"🔍 Menu manager menus loaded: {len(menu_manager.menus)}")
-    
-    # Debug: Mevcut menüleri listele
-    print("\n🔍 DEBUG: Mevcut menüler:")
-    print("-" * 40)
-    available_menus = menu_manager.list_available_menus()
-    for bot_name, title in available_menus.items():
-        print(f"   📋 {bot_name}: {title}")
-    
-    # Debug: Raw menü verilerini kontrol et
-    print(f"\n🔍 DEBUG: Raw menü keys: {list(menu_manager.menus.keys())}")
-    
-    # Farklı username varyasyonlarını test et
-    test_usernames = ['babagavat', 'gavat', 'GavatBaba_BOT']
-    
-    for username in test_usernames:
-        print(f"\n🧪 Test username: '{username}'")
-        
-        # Bot key'i nasıl normalize ediliyor
-        bot_key = username.lower().replace("@", "").replace("bot_", "")
-        print(f"   Normalized bot_key: '{bot_key}'")
-        
-        # Username mapping
-        username_mapping = {
-            "yayincilara": "lara",
-            "geishaniz": "geisha", 
-            "gavatbaba": "gavat"
-        }
-        
-        if bot_key in username_mapping:
-            bot_key = username_mapping[bot_key]
-            print(f"   Mapped bot_key: '{bot_key}'")
-        
-        menu_key = f"{bot_key}_show_menu"
-        print(f"   Looking for menu_key: '{menu_key}'")
-        
-        # Menü var mı kontrol et
-        if menu_key in menu_manager.menus:
-            print(f"   ✅ Menü bulundu!")
-            menu_content = menu_manager.menus[menu_key].get("content", "")
-            print(f"   📊 İçerik uzunluğu: {len(menu_content)} karakter")
-        else:
-            print(f"   ❌ Menü bulunamadı")
-    
-    print("\n" + "=" * 40)
-    print("📋 Gavatbaba Tam Show Menüsü:")
-    print("-" * 40)
-    full_menu = menu_manager.get_show_menu('gavatbaba', compact=False)
-    if full_menu:
-        # İlk 800 karakteri göster
-        preview = full_menu[:800] + "..." if len(full_menu) > 800 else full_menu
-        print(preview)
-        print(f"\n📊 Toplam karakter: {len(full_menu)}")
-    else:
-        print("❌ Tam menü bulunamadı")
-    
-    print("\n" + "=" * 40)
-    print("📋 Gavatbaba Kısa Menü:")
-    print("-" * 40)
-    compact_menu = menu_manager.get_show_menu('gavatbaba', compact=True)
-    if compact_menu:
-        print(compact_menu)
-        print(f"\n📊 Toplam karakter: {len(compact_menu)}")
-    else:
-        print("❌ Kısa menü bulunamadı")
-    
-    print("\n" + "=" * 40)
-    print("🔍 Menü İçerik Analizi:")
-    print("-" * 40)
-    
-    if full_menu:
-        # Anahtar kelime kontrolü
-        keywords = {
-            "Kız Bağlantı": "kız bağlant" in full_menu.lower(),
-            "Arşiv": "arşiv" in full_menu.lower(),
-            "VIP Grup": "vip grup" in full_menu.lower(),
-            "Tanıştırma": "tanıştırma" in full_menu.lower(),
-            "Pavyon": "pavyon" in full_menu.lower(),
-            "Sesli Sohbet": "sesli sohbet" in full_menu.lower(),
-            "Görüntülü": "görüntülü" in full_menu.lower()
-        }
-        
-        for keyword, found in keywords.items():
-            status = "✅" if found else "❌"
-            print(f"   {status} {keyword}: {'Var' if found else 'Yok'}")
-    
-    print("\n✅ MENÜ TEST TAMAMLANDI!")
-    print("🎯 Erkek bot karakterine uygun hizmetler:")
-    print("   ✅ Kız tanıştırma ve bağlantı")
-    print("   ✅ Arşiv ve içerik satışı")
-    print("   ✅ VIP grup üyelikleri")
-    print("   ❌ Sesli/görüntülü kişisel hizmetler (kaldırıldı)")
 
-if __name__ == "__main__":
-    test_gavatbaba_menu() 
+FORBIDDEN_PERSONAL_SERVICES = ("sesli sohbet", "görüntülü show")
+
+
+def assert_gavatbaba_service_menu(menu: str) -> None:
+    lowered = menu.casefold()
+    assert "kız bağlant" in lowered
+    assert "arşiv" in lowered
+    assert "vip grup" in lowered
+    # Unicode case-folding maps capital ASCII I to ``i`` (DANIŞMANLIK).
+    assert "danişmanlik" in lowered or "danışmanlık" in lowered
+    for forbidden in FORBIDDEN_PERSONAL_SERVICES:
+        assert forbidden not in lowered
+
+
+def test_gavatbaba_menu_aliases_resolve_to_service_menu() -> None:
+    manager = ShowMenuManager()
+
+    for alias in ("gavatbaba", "gawatbaba", "babagavat", "baba_gavat", "gawat_baba"):
+        menu = manager.get_show_menu(alias)
+        assert menu is not None
+        assert_gavatbaba_service_menu(menu)
+
+
+@pytest.mark.asyncio
+async def test_gavatbaba_hook_serves_full_and_compact_menus() -> None:
+    hook = GavatBabaHook()
+    sender = SimpleNamespace(id=123, first_name="Test")
+
+    full_menu = await hook.handle_command(None, sender, "/menu", "gavatbaba")
+    compact_menu = await hook.handle_command(None, sender, "/kisa_menu", "gavatbaba")
+
+    assert full_menu is not None
+    assert compact_menu is not None
+    assert_gavatbaba_service_menu(full_menu)
+    assert "KIZ BAĞLANTI" in compact_menu
+    assert "ARŞİV" in compact_menu
+    assert "VIP GRUP" in compact_menu
+    assert len(compact_menu) < len(full_menu)
+
+
+@pytest.mark.asyncio
+async def test_gavatbaba_natural_menu_question_is_deterministic() -> None:
+    hook = GavatBabaHook()
+    context = {}
+
+    response = await hook.before_reply(
+        None,
+        SimpleNamespace(id=456),
+        "Hizmetleriniz neler, fiyatlar ne?",
+        "gawatbaba",
+        context,
+    )
+
+    assert response is not None
+    assert_gavatbaba_service_menu(response)
+    assert "extra_prompt" not in context
+
+
+def test_unified_handler_registers_all_gavatbaba_aliases() -> None:
+    handler = UnifiedBotHandler()
+
+    for alias in ("gavatbaba", "gawatbaba", "babagavat", "baba_gavat", "gawat_baba"):
+        assert isinstance(handler.get_hook(alias), GavatBabaHook)

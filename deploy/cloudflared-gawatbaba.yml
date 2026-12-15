@@ -1,0 +1,6 @@
+tunnel: c1bd3916-46ed-4a51-a89d-eef5cbb467b4
+credentials-file: /Users/onurmutlu/.cloudflared/c1bd3916-46ed-4a51-a89d-eef5cbb467b4.json
+ingress:
+  - hostname: gawatbaba.siyahkare.com
+    service: http://127.0.0.1:8765
+  - service: http_status:404

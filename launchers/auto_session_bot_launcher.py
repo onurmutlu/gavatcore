@@ -38,7 +38,8 @@ class AutoSessionBotLauncher:
         
     def load_persona_data(self, bot_name: str) -> Optional[Dict]:
         """Persona JSON dosyasından bot bilgilerini yükle"""
-        persona_file = f"data/personas/{bot_name}.json"
+        persona_key = "babagavat" if bot_name in {"gawatbaba", "gawat_baba", "baba_gavat"} else bot_name
+        persona_file = f"data/personas/{persona_key}.json"
         
         if not os.path.exists(persona_file):
             logger.error(f"❌ Persona dosyası bulunamadı: {persona_file}")
@@ -390,4 +391,4 @@ Komutlar:
         """)
 
 if __name__ == "__main__":
-    asyncio.run(main()) 
+    asyncio.run(main())

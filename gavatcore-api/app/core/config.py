@@ -6,7 +6,7 @@ Centralized configuration management
 
 import os
 from typing import List, Optional
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field
 
 
@@ -14,76 +14,75 @@ class Settings(BaseSettings):
     """Application settings"""
     
     # Application
-    ENVIRONMENT: str = Field(default="development", env="ENVIRONMENT")
-    DEBUG: bool = Field(default=True, env="DEBUG")
+    ENVIRONMENT: str = Field(default="development")
+    DEBUG: bool = Field(default=True)
     PANEL_LOCAL_PREVIEW: bool = False
-    SECRET_KEY: str = Field(default="your-secret-key-here", env="SECRET_KEY")
+    SECRET_KEY: str = Field(default="your-secret-key-here")
     
     # Database
     DATABASE_URL: str = Field(
-        default="postgresql+asyncpg://gavatcore:password@localhost/gavatcore_saas",
-        env="DATABASE_URL"
+        default="postgresql+asyncpg://gavatcore:password@localhost/gavatcore_saas"
     )
     
     # Redis
     REDIS_URL: str = Field(
-        default="redis://localhost:6379/0",
-        env="REDIS_URL"
+        default="redis://localhost:6379/0"
     )
     
     # CORS
     ALLOWED_ORIGINS: List[str] = Field(
-        default=["http://localhost:3000", "http://localhost:8080"],
-        env="ALLOWED_ORIGINS"
+        default=["http://localhost:3000", "http://localhost:8080"]
     )
     
     # JWT
-    JWT_SECRET_KEY: str = Field(default="jwt-secret-key", env="JWT_SECRET_KEY")
-    JWT_ALGORITHM: str = Field(default="HS256", env="JWT_ALGORITHM")
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=30, env="ACCESS_TOKEN_EXPIRE_MINUTES")
-    REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=7, env="REFRESH_TOKEN_EXPIRE_DAYS")
+    JWT_SECRET_KEY: str = Field(default="jwt-secret-key")
+    JWT_ALGORITHM: str = Field(default="HS256")
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=30)
+    REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=7)
     
     # Stripe
-    STRIPE_SECRET_KEY: str = Field(default="sk_test_...", env="STRIPE_SECRET_KEY")
-    STRIPE_PUBLISHABLE_KEY: str = Field(default="pk_test_...", env="STRIPE_PUBLISHABLE_KEY")
-    STRIPE_WEBHOOK_SECRET: str = Field(default="whsec_...", env="STRIPE_WEBHOOK_SECRET")
+    STRIPE_SECRET_KEY: str = Field(default="sk_test_...")
+    STRIPE_PUBLISHABLE_KEY: str = Field(default="pk_test_...")
+    STRIPE_WEBHOOK_SECRET: str = Field(default="whsec_...")
     
     # Telegram
-    TELEGRAM_BOT_TOKEN: str = Field(default="", env="TELEGRAM_BOT_TOKEN")
-    TELEGRAM_API_ID: str = Field(default="", env="TELEGRAM_API_ID")
-    TELEGRAM_API_HASH: str = Field(default="", env="TELEGRAM_API_HASH")
+    TELEGRAM_BOT_TOKEN: str = Field(default="")
+    TELEGRAM_API_ID: str = Field(default="")
+    TELEGRAM_API_HASH: str = Field(default="")
     
     # TON Payments
-    TON_WALLET_ADDRESS: str = Field(default="", env="TON_WALLET_ADDRESS")
-    TON_API_KEY: str = Field(default="", env="TON_API_KEY")
+    TON_WALLET_ADDRESS: str = Field(default="")
+    TON_API_KEY: str = Field(default="")
     
     # OpenAI
-    OPENAI_API_KEY: str = Field(default="", env="OPENAI_API_KEY")
-    OPENAI_MODEL: str = Field(default="gpt-4o", env="OPENAI_MODEL")
+    OPENAI_API_KEY: str = Field(default="")
+    OPENAI_MODEL: str = Field(default="gpt-4o")
     
     # Pricing (in Turkish Lira)
-    PRICING_TRIAL_STARS: int = Field(default=100, env="PRICING_TRIAL_STARS")  # Telegram Stars
-    PRICING_STARTER_TRY: int = Field(default=499, env="PRICING_STARTER_TRY")
-    PRICING_PRO_TRY: int = Field(default=799, env="PRICING_PRO_TRY")  
-    PRICING_DELUXE_TRY: int = Field(default=1499, env="PRICING_DELUXE_TRY")
+    PRICING_TRIAL_STARS: int = Field(default=100)  # Telegram Stars
+    PRICING_STARTER_TRY: int = Field(default=499)
+    PRICING_PRO_TRY: int = Field(default=799)  
+    PRICING_DELUXE_TRY: int = Field(default=1499)
     
     # Bot Instance Limits
-    MAX_BOTS_STARTER: int = Field(default=1, env="MAX_BOTS_STARTER")
-    MAX_BOTS_PRO: int = Field(default=3, env="MAX_BOTS_PRO")
-    MAX_BOTS_DELUXE: int = Field(default=5, env="MAX_BOTS_DELUXE")
+    MAX_BOTS_STARTER: int = Field(default=1)
+    MAX_BOTS_PRO: int = Field(default=3)
+    MAX_BOTS_DELUXE: int = Field(default=5)
     
     # Coin Limits
-    COINS_STARTER: int = Field(default=500, env="COINS_STARTER")
-    COINS_PRO: int = Field(default=2000, env="COINS_PRO")
-    COINS_DELUXE: int = Field(default=-1, env="COINS_DELUXE")  # -1 = unlimited
+    COINS_STARTER: int = Field(default=500)
+    COINS_PRO: int = Field(default=2000)
+    COINS_DELUXE: int = Field(default=-1)  # -1 = unlimited
     
     # File Storage
-    SESSION_STORAGE_PATH: str = Field(default="sessions/", env="SESSION_STORAGE_PATH")
-    LOG_STORAGE_PATH: str = Field(default="./logs", env="LOG_STORAGE_PATH")
+    SESSION_STORAGE_PATH: str = Field(default="sessions/")
+    LOG_STORAGE_PATH: str = Field(default="./logs")
     
-    class Config:
-        env_file = ".env"
-        case_sensitive = True
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        case_sensitive=True,
+        extra="ignore"
+    )
 
 
 # Create global settings instance

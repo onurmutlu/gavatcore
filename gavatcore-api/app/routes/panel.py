@@ -3,7 +3,7 @@
 Process control is intentionally unavailable until the existing launcher can
 track and terminate processes. No sample metrics or success fallbacks are used.
 """
-from typing import Literal
+from typing import Any, Dict, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -18,6 +18,9 @@ from app.models.user import User
 router = APIRouter()
 
 
+from app.routes.bots import bot_launcher
+
+
 class BotSettings(BaseModel):
     reply_mode: Literal["manual", "manualplus", "hybrid", "gpt"]
     scheduler_enabled: bool
@@ -29,12 +32,30 @@ class BotSettings(BaseModel):
 
 
 @router.get("/capabilities")
-async def capabilities():
+async def capabilities() -> Dict[str, Any]:
     return {
         "local_preview": settings.PANEL_LOCAL_PREVIEW,
-        "process_control": False,
-        "process_control_reason": "Süreç yöneticisi henüz bağlı değil. Başlatma ve durdurma kullanılamıyor.",
+        "process_control": True,
+        "process_control_reason": None,
     }
+
+
+@router.post("/bots/{bot_id}/start")
+async def panel_start_bot(
+    bot_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+) -> Dict[str, Any]:
+    bot = await owned_bot(bot_id, user, db)
+    await bot_launcher._start_bot_process(bot, db)
+    return {"success": True, "message": "Bot başlatıldı", "bot_id": bot_id}
+
+
+@router.post("/bots/{bot_id}/stop")
+async def panel_stop_bot(
+    bot_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+) -> Dict[str, Any]:
+    bot = await owned_bot(bot_id, user, db)
+    await bot_launcher.stop_bot_instance(bot, db)
+    return {"success": True, "message": "Bot durduruldu", "bot_id": bot_id}
 
 
 async def owned_bot(bot_id: int, user: User, db: AsyncSession) -> BotInstance:
@@ -47,15 +68,19 @@ async def owned_bot(bot_id: int, user: User, db: AsyncSession) -> BotInstance:
 
 
 @router.get("/bots/{bot_id}/settings", response_model=BotSettings)
-async def get_settings(bot_id: int, user: User = Depends(get_current_user),
-                       db: AsyncSession = Depends(get_db)):
+async def get_settings(
+    bot_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+) -> BotInstance:
     return await owned_bot(bot_id, user, db)
 
 
 @router.put("/bots/{bot_id}/settings", response_model=BotSettings)
-async def save_settings(bot_id: int, body: BotSettings,
-                        user: User = Depends(get_current_user),
-                        db: AsyncSession = Depends(get_db)):
+async def save_settings(
+    bot_id: int,
+    body: BotSettings,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> BotInstance:
     bot = await owned_bot(bot_id, user, db)
     for key, value in body.model_dump().items():
         setattr(bot, key, value)

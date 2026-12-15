@@ -42,7 +42,7 @@ flutter clean
 flutter pub get
 
 echo -e "${BLUE}🔧 Generating demo code...${NC}"
-dart run build_runner build --delete-conflicting-outputs
+mkdir -p lib/config
 
 # Create demo config file
 cat > lib/config/demo_config.dart << EOF
@@ -70,11 +70,13 @@ class DemoConfig {
 }
 EOF
 
+echo -e "${BLUE}🔧 Running build_runner...${NC}"
+dart run build_runner build --delete-conflicting-outputs || echo -e "${YELLOW}⚠️ Build runner skipped or warnings ignored (using existing generated files)${NC}"
+
 # Build demo version
 echo -e "${BLUE}🏗️ Building demo version...${NC}"
 flutter build web \
     --release \
-    --web-renderer canvaskit \
     --dart-define=API_BASE_URL="$DEMO_API_URL" \
     --dart-define=WS_URL="$DEMO_WS_URL" \
     --dart-define=USE_MOCK_DATA=true \

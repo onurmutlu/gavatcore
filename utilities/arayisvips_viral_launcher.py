@@ -21,7 +21,7 @@ import config
 
 class ArayisvipsViralLauncher:
     def __init__(self):
-        self.target_group = "@arayisonlyvips"
+        self.target_group = "@arayissunum"
         self.target_members = 1000  # Hedef üye sayısı
         self.campaign_duration = 7 * 24 * 3600  # 7 gün (saniye)
         self.start_time = time.time()

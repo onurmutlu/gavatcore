@@ -26,32 +26,79 @@ class BotConfig:
 BOT_CONFIGS = {
     "lara": BotConfig(
         name="lara",
-        display_name="Lara - Flörtöz Yayıncı",
-        phone="+905382617727",
-        session_path="sessions/_905382617727.session",
+        display_name="Yayıncı Lara (@yayincilaraniz)",
+        phone="+15157448533",
+        session_path="sessions/_15157448533.session",
         persona_file="data/personas/yayincilara.json",
+        personality="Enerjik, eğlenceli, flörtöz yayıncı kız",
+        features=["gpt4", "auto_reply", "group_chat", "dm_support"]
+    ),
+    "yayincilaraniz": BotConfig(
+        name="yayincilaraniz",
+        display_name="Yayıncı Lara (@yayincilaraniz)",
+        phone="+15157448533",
+        session_path="sessions/_15157448533.session",
+        persona_file="data/personas/yayincilaraniz.json",
         personality="Enerjik, eğlenceli, flörtöz yayıncı kız",
         features=["gpt4", "auto_reply", "group_chat", "dm_support"]
     ),
     
     "babagavat": BotConfig(
         name="babagavat",
-        display_name="BabaGavat - Pavyon Lideri",
-        phone="+905513272355",
-        session_path="sessions/_905513272355.session",
+        display_name="GawatBaba (@babagawat)",
+        phone="+905341270212",
+        session_path="sessions/gawatbaba.session",
         persona_file="data/personas/babagavat.json",
-        personality="Sokak zekası yüksek, güvenilir abi",
+        personality="Sokak zekâlı, karizmatik ve flörtöz gece rehberi",
+        features=["gpt4", "auto_reply", "group_chat", "dm_support", "spam_protection"]
+    ),
+    "gawatbaba": BotConfig(
+        name="gawatbaba",
+        display_name="GawatBaba (@babagavat)",
+        phone="+905341270212",
+        session_path="sessions/gawatbaba.session",
+        persona_file="data/personas/babagavat.json",
+        personality="Sokak zekâlı, karizmatik ve flörtöz gece rehberi",
         features=["gpt4", "auto_reply", "group_chat", "dm_support", "spam_protection"]
     ),
     
     "geisha": BotConfig(
         name="geisha",
-        display_name="Geisha - Vamp Moderatör",
-        phone="+905486306226",
-        session_path="sessions/_905486306226.session",
-        persona_file="data/personas/xxxgeisha.json",
+        display_name="Geisha (@geishanizx)",
+        phone="+19142879542",
+        session_path="sessions/_19142879542.session",
+        persona_file="data/personas/geishanizx.json",
         personality="Zarif, gizemli, çekici moderatör",
         features=["gpt4", "auto_reply", "group_chat", "dm_support", "moderation"]
+    ),
+    "geishanizx": BotConfig(
+        name="geishanizx",
+        display_name="Geisha (@geishanizx)",
+        phone="+19142879542",
+        session_path="sessions/_19142879542.session",
+        persona_file="data/personas/geishanizx.json",
+        personality="Zarif, gizemli, çekici moderatör",
+        features=["gpt4", "auto_reply", "group_chat", "dm_support", "moderation"]
+    ),
+    
+    "baron": BotConfig(
+        name="baron",
+        display_name="Baron",
+        phone="+905325566496",
+        session_path="sessions/_905325566496.session",
+        persona_file="data/personas/baron.json",
+        personality="Güçlü, karizmatik ve gizemli lider",
+        features=["gpt4", "auto_reply", "group_chat", "dm_support", "admin"]
+    ),
+
+    "bal": BotConfig(
+        name="bal",
+        display_name="Bal",
+        phone="+905377723841",
+        session_path="sessions/_905377723841.session",
+        persona_file="data/personas/bal.json",
+        personality="Tatlı dilli, sıcak, esprili karşılayıcı",
+        features=["gpt4", "auto_reply", "dm_support", "spam_protection"]
     )
 }
 
@@ -136,4 +183,4 @@ def get_group_config(group_name: str) -> Dict[str, Any]:
     for group in TARGET_GROUPS:
         if any(keyword in group_name.lower() for keyword in group["keywords"]):
             return group
-    return None 
+    return None
