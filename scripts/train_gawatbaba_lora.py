@@ -196,7 +196,7 @@ def gpu_train(args):
     torch.cuda.reset_peak_memory_stats()
     model = Qwen3_5ForConditionalGeneration.from_pretrained(
         args.model_dir, local_files_only=True, use_safetensors=True,
-        dtype=torch.bfloat16, device_map={"": 0},
+        dtype=torch.bfloat16, device_map={"": 0}, use_kernels=False,
     )
     model.config.use_cache = False
     model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
