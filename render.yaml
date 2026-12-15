@@ -2,25 +2,22 @@ services:
   - type: web
     name: gavatcore-miniapp-api
     runtime: python
-    plan: 1c-2g
+    # Free pilot only. No persistent disk: local SQLite data is ephemeral.
+    plan: free
     region: frankfurt
     buildCommand: pip install -r requirements.txt
     startCommand: bash deploy/render_start.sh
     autoDeployTrigger: off
     healthCheckPath: /miniapp/
-    disk:
-      name: gavatcore-miniapp-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: PYTHON_VERSION
         value: 3.9.18
       - key: GAVATCORE_DATA_DIR
-        value: /var/data/gavatcore-data
+        value: /tmp/gavatcore-data
       - key: GAVATCORE_DB_PATH
-        value: /var/data/gavatcore-data/gavatcore_v2.db
+        value: /tmp/gavatcore-data/gavatcore_v2.db
       - key: GAVATCORE_CAMPAIGN_DB
-        value: /var/data/gavatcore-data/baron_campaign.sqlite3
+        value: /tmp/gavatcore-data/baron_campaign.sqlite3
       - key: JWT_SECRET
         generateValue: true
       - key: ADMIN_BOT_TOKEN
