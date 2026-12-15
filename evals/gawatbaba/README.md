@@ -81,3 +81,36 @@ uv run --no-project --isolated --with transformers --with jinja2 python -m scrip
 100 örnekte gözlenen giriş uzunluğu 139–217 token; yalnızca asistan yanıtı ve
 yanıt bitişi için seçilen eğitim maskesi 22–67 token. Bunlar eğitim başarısı
 veya GPU belleği ölçümü değildir.
+
+## 20 adımlık LoRA denemesi
+
+İlk kalite denemesi BF16 LoRA. [Unsloth'un Qwen3.5 kılavuzu](https://unsloth.ai/docs/models/qwen3.5/fine-tune),
+bu ailede quantization farkı nedeniyle 4-bit QLoRA'yı ilk tercih olarak
+önermiyor. 9B için uygun yerel GPU'yu tercih et. 24 GB sınıfı bir makinede bu
+çalıştırıcıyla düşük riskli seçenek 4B; 4B adaptörü 9B'de kullanılmaz.
+Çalıştırıcı sırasıyla 27 GiB (9B) ve 14 GiB (4B) boş VRAM isteyen muhafazakâr
+başlangıç kontrolleri uygular. Bunlar GPU belleğinin ölçülmüş tepe değerleri değil.
+
+Veri kaynağı ve 90/10 ayrımı sabit. Eğitim, final 20 sahneyi eğitim ya da
+eğitim sırasında doğrulama için kullanmaz. Başlangıç ve bitiş doğrulama kaybı,
+tepe VRAM ve süre `pilot_metrics.json` dosyasına, adaptör ayrı safetensors
+dosyasına yazılır. Bu ölçümler karakter kalitesi değerlendirmesi değildir.
+
+Yerel CUDA ortamında PyTorch, Transformers ve PEFT kurulumu gerekir. CPU
+duman testi Torch 2.11.0, Transformers 5.27.1 ve PEFT 0.22.0 ile geçti:
+rastgele minik bir Qwen modelinde bir eğitim adımı, değişen adaptör ağırlığı,
+kaydetme ve geri yükleme testi. Gerçek 9B ve 4B CUDA koşusu henüz yapılmadı.
+
+```sh
+python -m scripts.train_gawatbaba_lora --smoke
+python -m scripts.train_gawatbaba_lora --run \
+  --model-size 9B --model-dir /path/to/Qwen3.5-9B-snapshot \
+  --template /tmp/gawat-qwen3-5-training.jinja \
+  --out-dir /path/to/new-gawatbaba-adapter --steps 20 --minutes 30
+```
+
+Bulut makinesinde model ve veri hazırlığı da saatlik ücrete girebilir. Betiğin
+zaman sınırı eğitim adımları arasında kontrol edilir; model yüklemesini ya da
+GPU faturalamasını tek başına durdurmaz. Bulutta ayrıca sağlayıcı tarafı
+kapatma yönetilmeli; adaptör ve ölçümler indirildikten sonra disk de kontrol
+edilmeli. Betik bulut kaynağı açmaz, model indirmez ve canlıya yayın yapmaz.
