@@ -65,3 +65,19 @@ python -m scripts.score_gawatbaba_pilot baseline-ratings.jsonl adapter-ratings.j
 
 Puanlama aracı insan değerlendirmesini özetler; metinleri kendi başına
 puanlamaz. Kalite eşiği geçilse bile canlı yayın onayı yerine geçmez.
+
+### GPU açmadan Qwen şablonunu doğrula
+
+Qwen3.5-9B'nin standart sohbet şablonu assistant-only eğitim maskesini
+üretmiyor. TRL'nin sabitlenmiş Qwen 3.5 non-thinking eğitim şablonunu kullan.
+Eğitimde de ön kontrolde kullanılan şablon ile aynı ayarlar kullanılmalı.
+Bu ön kontrol sadece tokenizer indirir, model ağırlığı indirmez ve GPU açmaz.
+
+```sh
+curl -fL 'https://raw.githubusercontent.com/huggingface/trl/cc213dde6ff737126239d2ca99cee4ba74746d06/trl/chat_templates/qwen3_5_nothink_training.jinja' -o /tmp/gawat-qwen3-5-training.jinja
+uv run --no-project --isolated --with transformers --with jinja2 python -m scripts.check_gawatbaba_qwen --template /tmp/gawat-qwen3-5-training.jinja
+```
+
+100 örnekte gözlenen giriş uzunluğu 139–217 token; yalnızca asistan yanıtı ve
+yanıt bitişi için seçilen eğitim maskesi 22–67 token. Bunlar eğitim başarısı
+veya GPU belleği ölçümü değildir.
