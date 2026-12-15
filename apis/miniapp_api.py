@@ -120,7 +120,7 @@ app.add_middleware(
 @app.middleware("http")
 async def add_no_cache_headers(request: Request, call_next: Any) -> Response:
     response: Response = await call_next(request)
-    if request.url.path.startswith("/miniapp") or request.url.path == "/":
+    if request.url.path.startswith(("/miniapp", "/api/dating")) or request.url.path == "/":
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
@@ -3302,6 +3302,10 @@ async def serve_miniapp_index() -> FileResponse:
     response.headers["Expires"] = "0"
     return response
 
+
+from apis.dating_pilot import create_dating_router
+
+app.include_router(create_dating_router(verify_telegram_init_data, BOT_TOKEN, Path(DATA_DIR)))
 
 app.mount("/miniapp", StaticFiles(directory=WEB_DIR, html=True), name="miniapp")
 

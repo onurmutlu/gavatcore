@@ -52,7 +52,7 @@ def _tags(values):
 
 class DatingStore:
     def __init__(self, path=":memory:"):
-        self.db = sqlite3.connect(path)
+        self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS profiles (
@@ -71,12 +71,12 @@ class DatingStore:
             );
         """)
 
-    def register(self, profile, *, opt_in, adult_confirmed):
+    def register(self, profile, *, opt_in, adult_confirmed, server_token=None):
         if opt_in is not True or adult_confirmed is not True:
             raise ValueError("Explicit adult confirmation and opt-in required")
         validated(profile)
         public_id = secrets.token_hex(16)
-        token = secrets.token_urlsafe(32)
+        token = secrets.token_urlsafe(32) if server_token is None else server_token
         with self.db:
             self.db.execute("INSERT INTO profiles VALUES (?, ?, ?)",
                             (public_id, _hash(token), json.dumps(profile.__dict__, ensure_ascii=False)))
@@ -100,12 +100,14 @@ class DatingStore:
                 and b.min_age <= a.age <= b.max_age
                 and b.gender in a.seeking and a.gender in b.seeking)
 
-    def discover(self, token, limit=20):
+    def discover(self, token, limit=20, visible_token_hashes=None):
         if type(limit) is not int or not 1 <= limit <= 50:
             raise ValueError("Limit must be 1–50")
         aid, a = self._actor(token)
         matches = []
-        for bid, data in self.db.execute("SELECT id, data FROM profiles"):
+        for bid, data, token_hash in self.db.execute("SELECT id, data, token_hash FROM profiles"):
+            if visible_token_hashes is not None and token_hash not in visible_token_hashes:
+                continue
             b = Profile(**json.loads(data))
             if not self._eligible(aid, a, bid, b):
                 continue
