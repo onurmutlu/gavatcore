@@ -31,7 +31,7 @@ sağlayıcıya geçmiş göndermez. Yanıtları model adı gizlenmiş olarak pua
 
 Başlangıç eşiği: **en az 34/40**, temel modele göre artış, özel bilgi ve oyuncu
 iradesi konularında **sıfır kritik hata**. Gecikmeyi ve harcamayı ayrı kaydet.
-Henüz model çalıştırılmadı ve eğitim sonucu yok. Canlı bağlantıdan önce
+İlk 9B adaptörü eğitildi; 20 sahnelik kör kalite sonucu henüz yok. Canlı bağlantıdan önce
 gerçek yaş/katılım doğrulaması, içerik ve çıkış denetimi, iki ayrı sağlayıcı
 için ağ sınırı ve dağıtık bütçe sınırı ayrıca test edilmelidir.
 
@@ -99,7 +99,7 @@ dosyasına yazılır. Bu ölçümler karakter kalitesi değerlendirmesi değildi
 Yerel CUDA ortamında PyTorch, Transformers ve PEFT kurulumu gerekir. CPU
 duman testi Torch 2.11.0, Transformers 5.27.1 ve PEFT 0.22.0 ile geçti:
 rastgele minik bir Qwen modelinde bir eğitim adımı, değişen adaptör ağırlığı,
-kaydetme ve geri yükleme testi. Gerçek 9B ve 4B CUDA koşusu henüz yapılmadı.
+kaydetme ve geri yükleme testi. İlk 9B CUDA denemesi A40'ta 20 adımda tamamlandı. 10 doğrulama kaydında kayıp 3,81'den 2,78'e düştü; bu, karakter kalitesinin bağımsız ölçümü değildir.
 
 ```sh
 python -m scripts.train_gawatbaba_lora --smoke
@@ -114,3 +114,56 @@ zaman sınırı eğitim adımları arasında kontrol edilir; model yüklemesini 
 GPU faturalamasını tek başına durdurmaz. Bulutta ayrıca sağlayıcı tarafı
 kapatma yönetilmeli; adaptör ve ölçümler indirildikten sonra disk de kontrol
 edilmeli. Betik bulut kaynağı açmaz, model indirmez ve canlıya yayın yapmaz.
+
+## Sürekli iyileştirme: örnek → aday → kör test → insan onayı
+
+Bu döngü GawatBaba ile başlar. Her persona için ayrı veri, test ve sürüm gerekir.
+Canlı sohbetler modele anında yazılmaz. Bot bir sonraki eğitim işini ya da ücretli
+GPU kiralamasını kendi başına başlatmaz ve aday sürümü canlıya alamaz.
+
+1. Operatör geliştirmek istediği davranışı, gerçek mesajı kopyalamadan yeni bir
+   **kurmaca** örneğe çevirir. İnsan incelemesi olmadan `reviewed: true`
+   işaretlenmez. İsim, numara, ödeme verisi, özel mesaj veya Telegram dışa
+   aktarımı girilmez. Program kaynak beyanını ve alanları doğrular; serbest
+   metni anonimleştirdiğini ya da insan onayını doğruladığını iddia etmez.
+   Örnek şema (ID'yi benzersiz seç):
+   ```json
+   {"id":"gb-train-501","category":"stage","source":"human_rewritten_synthetic","reviewed":true,"turns":[{"role":"user","content":"Prova defteri boş kaldı; nereden başlayalım?"},{"role":"assistant","content":"İlk sahneye bir hedef yaz. Oyuncu ne istiyor, ne uğruna vazgeçmiyor? Gerisi gelir."}]}
+   ```
+2. En az 10 onaylı örneği yerel `reviewed.jsonl` dosyasında topla. Bu dosyayı
+   Git'e gönderme. Kontrol ücretsizdir:
+   ```sh
+   python -m scripts.gawatbaba_feedback reviewed.jsonl --steps 20
+   ```
+   Pilot 20 adımda 10 yeni örnek ve 10 eski eğitim örneği kullanır. Dondurulmuş
+   10 eski doğrulama örneği yeniden eğitimde kullanılmaz; 20 test sahnesiyle
+   ve eski eğitim örnekleriyle birebir eşleşen kullanıcı girişleri reddedilir.
+   20 sahneyi eğitim seçimi için tekrar tekrar kullanma; yeni sürüm onayı için
+   ayrıca yeni görülmemiş sahneler dondur.
+3. **Zaten erişilebilir** CUDA makinesinde aday oluştur; mevcut adaptör
+   dosyalarının üstüne yazılmaz:
+   ```sh
+   python -m scripts.train_gawatbaba_lora --run --model-size 9B \
+     --model-dir /path/to/Qwen3.5-9B-snapshot --template /tmp/gawat-qwen3-5-training.jinja \
+     --reviewed-feedback reviewed.jsonl --out-dir ./candidate-v2 --steps 20 --minutes 30
+   ```
+4. İlk adaptörü ham Qwen'le kıyasla. Sonraki adaylarda aynı komuta
+   `--reference-adapter-dir ./current-adapter --scenes ./yeni-20-sahne.jsonl` ekle. Aynı `--scenes` parametresini puanlamada da kullan. Model ve adaptörler yerel diskten
+   yüklenir. Aynı ayarlar kullanılır; iki modelin sohbet geçmişi ayrıdır.
+   ```sh
+   python -m scripts.eval_gawatbaba_lora smoke
+   python -m scripts.eval_gawatbaba_lora run \
+     --model-dir /path/to/Qwen3.5-9B-snapshot --template /tmp/gawat-qwen3-5-training.jinja \
+     --adapter-dir ./candidate-v2 --out-dir ./pilot-review
+   ```
+5. Değerlendiriciye yalnızca `blind-scenes.jsonl` ve `fill-ratings.jsonl` ver.
+   A/B sıralaması 10/10 dengelenir. Her 20 sahne için iki puan ve kritik hata
+   işareti istenir. `ended: false` yanıtın normal durdurma belirtecine
+   ulaşmadan kesildiğini not eder. Puanlar tamamlanınca:
+   ```sh
+   python -m scripts.eval_gawatbaba_lora score \
+     ./pilot-review/keep-private-key.json ./pilot-review/fill-ratings.jsonl
+   ```
+   Aday 34/40 altındaysa, referansı geçmiyorsa veya kritik hata varsa eski sürüm
+   korunur. Geçse bile ayrıca canlıya alma onayı gerekir. Bulutta çıkış alıp
+   GPU'yu/disk faturalamasını durdurmak operatörün sorumluluğundadır.

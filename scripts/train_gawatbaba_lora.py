@@ -9,6 +9,7 @@ import re
 from time import monotonic
 
 from scripts.check_gawatbaba_qwen import TEMPLATE_SHA256
+from scripts.gawatbaba_feedback import stage
 from scripts.prepare_gawatbaba_sft import HOLDOUT, SOURCE, read_jsonl, split_data, to_sft, validate
 
 TARGET = re.compile(
@@ -189,7 +190,13 @@ def gpu_train(args):
     template = template_bytes.decode("utf-8")
     rows = read_jsonl(SOURCE)
     validate(rows, read_jsonl(HOLDOUT))
-    train, val = split_data(rows)
+    feedback_report = {}
+    if args.reviewed_feedback:
+        train, val, feedback_report = stage(
+            read_jsonl(args.reviewed_feedback), rows, read_jsonl(HOLDOUT), steps=args.steps,
+        )
+    else:
+        train, val = split_data(rows)
     training = prepare_rows(tokenizer, template, train)
     validation = prepare_rows(tokenizer, template, val)
 
@@ -213,6 +220,7 @@ def gpu_train(args):
         "max_length": SEQ_CAP, "elapsed_seconds": round(monotonic() - t0, 2),
         "peak_allocated_gib": round(torch.cuda.max_memory_allocated() / 1024**3, 2),
         **result,
+        **feedback_report,
     }
     (args.out_dir / "pilot_metrics.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report))
@@ -225,6 +233,7 @@ def main():
     mode.add_argument("--run", action="store_true", help="use an already-running local CUDA machine")
     parser.add_argument("--model-dir", type=Path)
     parser.add_argument("--template", type=Path)
+    parser.add_argument("--reviewed-feedback", type=Path, help="approved synthetic JSONL, never live chat")
     parser.add_argument("--out-dir", type=Path)
     parser.add_argument("--model-size", choices=("4B", "9B"), default="9B")
     parser.add_argument("--steps", type=int, default=20)
