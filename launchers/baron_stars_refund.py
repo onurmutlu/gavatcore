@@ -23,7 +23,8 @@ from services.telegram.baron_campaign import StarsShop, Store, load_config
 def print_issues(store):
     rows = store.db.execute(
         "SELECT i.* FROM payment_issues i "
-        "WHERE NOT EXISTS (SELECT 1 FROM refunds r WHERE r.charge=i.charge) ORDER BY i.created"
+        "WHERE i.refunded=0 AND NOT EXISTS (SELECT 1 FROM refunds r "
+        "WHERE r.telegram_payment_charge_id=i.charge) ORDER BY i.created"
     ).fetchall()
     if not rows:
         print("Açık ödeme sorunu yok.")

@@ -22,6 +22,7 @@ from services.billing.stars_ledger import StarsLedger
 CONFIG = Path(__file__).resolve().parents[2] / "config/baron_campaign.json"
 DB = CAMPAIGN_DB_PATH
 log = logging.getLogger(__name__)
+MAX_UPDATE_FAILURES = 3
 PERSONA = DATA_DIR / "personas/baron.json"
 BOT_DB = BOT_DB_PATH
 
@@ -241,6 +242,10 @@ def load_config(path: Union[str, Path] = CONFIG) -> Dict[str, Any]:
             raise ValueError("Ürün başlığı veya açıklaması geçersiz")
         if not 1 <= len(product["content"]) <= 4096:
             raise ValueError("Teslim edilecek metin veya bağlantı gerekli (1–4096 karakter)")
+        if "license_days" in product:
+            days = product["license_days"]
+            if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 3650:
+                raise ValueError("license_days 1–3650 arası tam sayı olmalı")
     if config["sales_enabled"] and (not config["products"] or not config["support"]):
         raise ValueError("Satış için ürün ve destek iletişimi gerekli")
     return config
@@ -282,12 +287,30 @@ class Store:
                 first_seen REAL NOT NULL,
                 last_contacted REAL NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS payment_issues(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                charge TEXT NOT NULL DEFAULT '',
+                user INTEGER,
+                stars INTEGER,
+                reason TEXT NOT NULL,
+                refunded INTEGER NOT NULL DEFAULT 0,
+                created REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS delivery_state(
+                order_id TEXT PRIMARY KEY, attempts INTEGER NOT NULL DEFAULT 0, last_attempt REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS license_grants(
+                order_id TEXT PRIMARY KEY, user INTEGER NOT NULL, days INTEGER NOT NULL, granted_at REAL NOT NULL);
+            CREATE INDEX IF NOT EXISTS payment_issues_charge ON payment_issues(charge);
             CREATE INDEX IF NOT EXISTS broadcast_deliveries_created
                 ON broadcast_deliveries(created DESC);
             CREATE INDEX IF NOT EXISTS dm_history_user_id ON dm_history(user,id);
             CREATE INDEX IF NOT EXISTS creator_leads_stage ON creator_leads(stage);
         """)
         self.ledger = StarsLedger(self.db)
+        columns = {row["name"] for row in self.db.execute("PRAGMA table_info(orders)")}
+        if "license_days" not in columns:  # price and term are fixed when the invoice is created
+            with self.db:
+                self.db.execute("ALTER TABLE orders ADD COLUMN license_days INTEGER")
 
 
     def record_creator_lead(
@@ -382,7 +405,21 @@ class Store:
         }
 
     def order(self, user: Union[str, int], product: Dict[str, Any], campaign_id: str = "", product_id: Optional[str] = None) -> str:
-        return self.ledger.create_order(user, product, campaign_id=campaign_id, product_id=product_id)
+        order_id = self.ledger.create_order(user, product, campaign_id=campaign_id, product_id=product_id)
+        if product.get("license_days") is not None:
+            with self.db:
+                self.db.execute("UPDATE orders SET license_days=? WHERE id=?", (product["license_days"], order_id))
+        return order_id
+
+    def record_issue(self, charge: str, user: Optional[int], reason: str, stars: Optional[int] = None) -> None:
+        """Operator queue (launchers/baron_stars_refund.py --issues); one row per charge and reason."""
+        with self.db:
+            exists = self.db.execute(
+                "SELECT 1 FROM payment_issues WHERE charge=? AND reason=?", (charge, reason)).fetchone()
+            if not exists:
+                self.db.execute(
+                    "INSERT INTO payment_issues(charge,user,stars,reason,created) VALUES(?,?,?,?,?)",
+                    (charge, user, stars, reason, time.time()))
 
 
     def validate(
@@ -700,19 +737,127 @@ def campaign_report(config: Dict[str, Any], store: Store) -> Dict[str, Any]:
 
 
 class StarsShop:
-    def __init__(self, api: Callable[..., Any], config: Dict[str, Any], store: Store) -> None:
-        self.api, self.config, self.store = api, config, store
+    DELIVERY_RETRY_SECONDS = 300
+    MAX_DELIVERY_ATTEMPTS = 5
+
+    def __init__(self, api: Callable[..., Any], config: Dict[str, Any], store: Store,
+                 licenses: Optional[Any] = None) -> None:
+        self.api, self.config, self.store, self.licenses = api, config, store, licenses
+        if licenses is None and any("license_days" in p for p in config["products"].values()):
+            raise ValueError("license_days olan ürünler için lisans yöneticisi gerekli")
+
+    # -- fulfilment -------------------------------------------------------------------------
+    def _note_failure(self, order_id: str, now: float) -> int:
+        """Counts a failed fulfilment attempt; hands the order to the operator at the limit."""
+        with self.store.db:
+            self.store.db.execute(
+                "INSERT INTO delivery_state(order_id,attempts,last_attempt) VALUES(?,1,?) "
+                "ON CONFLICT(order_id) DO UPDATE SET attempts=attempts+1, last_attempt=excluded.last_attempt",
+                (order_id, now))
+        attempts = self.store.db.execute(
+            "SELECT attempts FROM delivery_state WHERE order_id=?", (order_id,)).fetchone()[0]
+        if attempts >= self.MAX_DELIVERY_ATTEMPTS:
+            order = self.store.db.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
+            self.store.record_issue(order["charge"] or "", order["user"], "delivery_failed", order["stars"])
+        return attempts
+
+    async def fulfill(self, order_id: str, now: Optional[float] = None) -> bool:
+        """Grants the license (once) and delivers the content (once). Never raises."""
+        now = time.time() if now is None else now
+        db = self.store.db
+        row = db.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
+        if not row or not row["charge"] or row["status"] == "refunded":
+            return False
+        try:
+            days = row["license_days"]
+            if days is not None and not db.execute(
+                    "SELECT 1 FROM license_grants WHERE order_id=?", (order_id,)).fetchone():
+                self.licenses.extend_license(row["user"], days)
+                with db:
+                    db.execute("INSERT OR IGNORE INTO license_grants VALUES(?,?,?,?)",
+                               (order_id, row["user"], days, now))
+            await self.deliver(row)
+        except Exception as exc:
+            # Never log the exception text: Bot API errors can carry request URLs with the token.
+            log.error("Sipariş tamamlanamadı (%s): %s", order_id, type(exc).__name__)
+            self._note_failure(order_id, now)
+            return False
+        with db:
+            db.execute("DELETE FROM delivery_state WHERE order_id=?", (order_id,))
+        return True
+
+    async def redeliver(self, now: Optional[float] = None) -> None:
+        """Retries paid orders whose license or delivery failed earlier, with a delay and a limit."""
+        now = time.time() if now is None else now
+        rows = self.store.db.execute(
+            "SELECT o.id FROM orders o LEFT JOIN delivery_state d ON d.order_id=o.id "
+            "WHERE o.charge IS NOT NULL AND o.status!='refunded' "
+            "AND (o.delivered=0 OR (o.license_days IS NOT NULL AND NOT EXISTS "
+            "(SELECT 1 FROM license_grants g WHERE g.order_id=o.id))) "
+            "AND (d.order_id IS NULL OR (d.attempts<? AND ?-d.last_attempt>=?))",
+            (self.MAX_DELIVERY_ATTEMPTS, now, self.DELIVERY_RETRY_SECONDS)).fetchall()
+        for row in rows:
+            await self.fulfill(row["id"], now)
 
     async def deliver(self, row: Union[sqlite3.Row, Dict[str, Any]]) -> None:
         if row["delivered"]:
             return
         await self.api("sendMessage", chat_id=row["user"], text=row["content"], protect_content=True)
-        with self.store.db:
-            self.store.db.execute("UPDATE orders SET delivered=1, status='delivered' WHERE id=?", (row["id"],))
+        self.store.ledger.mark_delivered(row["id"])
 
-    async def refund(self, charge_id: str, reason: str = "customer_request") -> Dict[str, Any]:
-        """Calls Telegram refundStarPayment and updates sales ledger + revokes entitlements."""
-        return await self.store.ledger.process_refund(charge_id, reason=reason, api_caller=self.api)
+    # -- refunds ----------------------------------------------------------------------------
+    def _revoke_license(self, user_id: int, product_id: str, order_id: str) -> None:
+        grant = self.store.db.execute("SELECT 1 FROM license_grants WHERE order_id=?", (order_id,)).fetchone()
+        if not grant or self.licenses is None:
+            return  # nothing was ever granted for this order
+        try:
+            self.licenses.deactivate_license(user_id)
+        except Exception as exc:
+            self.store.record_issue(self._charge_of(order_id), user_id, "license_revoke_failed")
+            raise exc
+
+    def _charge_of(self, order_id: str) -> str:
+        row = self.store.db.execute("SELECT charge FROM orders WHERE id=?", (order_id,)).fetchone()
+        return (row["charge"] if row else "") or ""
+
+    async def refund(self, charge_id: str, reason: str = "customer_request") -> bool:
+        """True when Telegram refunded the Stars now, False if it was refunded before.
+        Raises ValueError for a charge this shop has never seen."""
+        db = self.store.db
+        if db.execute("SELECT 1 FROM payments WHERE telegram_payment_charge_id=?", (charge_id,)).fetchone():
+            result = await self.store.ledger.process_refund(
+                charge_id, reason=reason, api_caller=self.api, on_license_revoke=self._revoke_license)
+            return result.get("status") == "refunded"
+        issue = db.execute("SELECT user, refunded FROM payment_issues WHERE charge=? AND charge!='' "
+                           "ORDER BY id LIMIT 1", (charge_id,)).fetchone()
+        if not issue or issue["user"] is None:
+            raise ValueError(f"Bilinmeyen ödeme: {charge_id}")
+        if db.execute("SELECT 1 FROM payment_issues WHERE charge=? AND refunded=1", (charge_id,)).fetchone():
+            return False
+        await self.api("refundStarPayment", user_id=int(issue["user"]), telegram_payment_charge_id=charge_id)
+        with db:
+            db.execute("UPDATE payment_issues SET refunded=1 WHERE charge=?", (charge_id,))
+        return True
+
+    # -- updates ----------------------------------------------------------------------------
+    async def handle_payment(self, payment: Dict[str, Any], user: int) -> None:
+        charge = payment.get("telegram_payment_charge_id") or ""
+        stars = payment.get("total_amount")
+        db = self.store.db
+        row = self.store.validate(payment, user)
+        if not row:
+            self.store.record_issue(charge, user, "no_matching_order", stars)
+            return
+        if row["charge"] and row["charge"] != charge:
+            self.store.record_issue(charge, user, "order_has_other_charge", stars)
+            return
+        other = db.execute("SELECT order_id FROM payments WHERE telegram_payment_charge_id=?", (charge,)).fetchone()
+        if other and other["order_id"] != row["id"]:
+            self.store.record_issue(charge, user, "charge_used_by_other_order", stars)
+            return
+        applied = self.store.ledger.apply_successful_payment(payment, user, duration_days=row["license_days"])
+        order_id = applied.get("order_id") or row["id"]
+        await self.fulfill(order_id)
 
     async def update(self, update: Dict[str, Any]) -> None:
         query = update.get("pre_checkout_query")
@@ -727,23 +872,7 @@ class StarsShop:
         user = message["from"]["id"]
         payment = message.get("successful_payment")
         if payment:
-            row = self.store.validate(payment, user)
-            if not row:
-                raise ValueError("Ödeme sipariş ile eşleşmiyor; operatör incelemesi gerekli")
-            charge = payment["telegram_payment_charge_id"]
-            if row["charge"] and row["charge"] != charge:
-                raise ValueError("Siparişin farklı bir ödeme kaydı var")
-
-            # Idempotent apply via ledger
-            applied = self.store.ledger.apply_successful_payment(payment, user)
-            if applied.get("status") == "already_processed":
-                await self.deliver(row)
-                return
-
-            with self.store.db:
-                self.store.db.execute("UPDATE orders SET charge=?, status='paid' WHERE id=?", (charge, row["id"]))
-            await self.deliver(row)
-            self.store.ledger.mark_delivered(row["id"])
+            await self.handle_payment(payment, user)
             return
 
         text = message.get("text", "")
@@ -760,8 +889,7 @@ class StarsShop:
         elif command == "/orders":
             rows = self.store.db.execute("SELECT * FROM orders WHERE user=? AND charge IS NOT NULL", (user,)).fetchall()
             for row in rows:
-                if row:
-                    await self.deliver(row)
+                await self.fulfill(row["id"])
             reply = "Ödenmiş siparişlerin kontrol edildi." if rows else "Ödenmiş siparişin bulunmuyor."
         elif command == "/buy" and self.config["sales_enabled"]:
             arg = argument.strip()
@@ -780,3 +908,24 @@ class StarsShop:
             reply = f"{self.config.get('shop_title', 'Baron içerik mağazası')}. Destek: /paysupport · Siparişler: /orders\n"
             reply += "\n".join(f"{p['title']} — {p['stars']} ⭐ · /buy {key}" for key, p in self.config["products"].items()) if self.config["sales_enabled"] else "Satış henüz açık değil."
         await self.api("sendMessage", chat_id=user, text=reply)
+
+
+async def process_update(shop: StarsShop, update: Dict[str, Any], failures: Dict[Any, int]) -> None:
+    """Runs one update. Raises (so the poller retries) until MAX_UPDATE_FAILURES, then records the
+    update for the operator and returns, so one poison update cannot block every later payment."""
+    key = update.get("update_id")
+    try:
+        await shop.update(update)
+    except Exception as exc:
+        failures[key] = failures.get(key, 0) + 1
+        if failures[key] < MAX_UPDATE_FAILURES:
+            raise
+        failures.pop(key, None)
+        message = update.get("message") or {}
+        payment = message.get("successful_payment") or {}
+        shop.store.record_issue(payment.get("telegram_payment_charge_id") or "",
+                                (message.get("from") or {}).get("id"),
+                                f"update_failed:{type(exc).__name__}", payment.get("total_amount"))
+        log.error("Güncelleme atlandı (%s): %s", key, type(exc).__name__)
+        return
+    failures.pop(key, None)

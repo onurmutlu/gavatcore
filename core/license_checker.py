@@ -61,9 +61,20 @@ class LicenseChecker:
         license_data = data.get(user_id_str)
         if license_data:
             if license_data.get("is_active"):
+                expires = self._parse_expiry(license_data)
+                if expires is not None and expires <= datetime.datetime.now():
+                    return "inactive"
                 return "active"
             return "inactive"
         return "demo"
+
+    @staticmethod
+    def _parse_expiry(license_data: dict) -> datetime.datetime | None:
+        """None for legacy entries without an expiry or with one that cannot be parsed."""
+        try:
+            return datetime.datetime.fromisoformat(license_data["expires_at"])
+        except (KeyError, TypeError, ValueError):
+            return None
 
     def is_license_valid(self, user_id: int | str, session_created_at: datetime.datetime, profile: dict = None) -> bool:
         """
@@ -239,6 +250,27 @@ class LicenseChecker:
         log_event(uid, f"✅ Lisans AKTİF edildi ({days} gün)")
         
         # Bot hizmetlerini yeniden aktif et
+        self.reactivate_bot_services(user_id)
+
+    def extend_license(self, user_id: int | str, days: int):
+        """Adds paid days. Early renewals keep the remaining time; new, expired or deactivated
+        (e.g. refunded) licenses start a fresh period from now."""
+        now = datetime.datetime.now()
+        data = self.load_licenses()
+        uid = str(user_id)
+        current = data.get(uid) or {}
+        expires = self._parse_expiry(current)
+        continuing = bool(current.get("is_active")) and expires is not None and expires > now
+        base = expires if continuing else now
+        total_days = int(current.get("license_days", 0)) + days if continuing else days
+        data[uid] = {
+            "is_active": True,
+            "activated_at": current.get("activated_at") if continuing else now.isoformat(),
+            "expires_at": (base + datetime.timedelta(days=days)).isoformat(),
+            "license_days": total_days,
+        }
+        self.save_licenses(data)
+        log_event(uid, f"✅ Lisans uzatıldı (+{days} gün)")
         self.reactivate_bot_services(user_id)
 
     def deactivate_license(self, user_id: int | str):
