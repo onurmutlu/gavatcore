@@ -49,8 +49,8 @@ from telethon.errors import (  # noqa: E402
 
 from config import TELEGRAM_API_HASH, TELEGRAM_API_ID  # noqa: E402
 
-PERSONA_FILE = ROOT / "data/personas/bal.json"
-DEFAULT_PHONE = "+905377723841"
+DEFAULT_SLUG = "bal"
+DEFAULT_PHONE = "+905377723841"  # yalnızca bal için geriye dönük uyumluluk
 HISTORY_LEN = 10          # kişi başına hatırlanan mesaj sayısı
 MIN_REPLY_GAP_SEC = 4     # aynı kişiye iki yanıt arası en az bekleme
 
@@ -59,10 +59,28 @@ def log(msg: str) -> None:
     print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}")
 
 
+def parse_slug(argv: List[str]) -> str:
+    """`--slug <ad>` ile başka bir showgirl personası seçilir (data/personas/<ad>.json)."""
+    if "--slug" in argv:
+        index = argv.index("--slug")
+        slug = argv[index + 1] if index + 1 < len(argv) else ""
+        if not slug.replace("_", "").isalnum() or not slug.islower():
+            print("❌ --slug yalnızca küçük harf, rakam ve _ içerebilir")
+            sys.exit(1)
+        return slug
+    return DEFAULT_SLUG
+
+
 class BalBot:
-    def __init__(self) -> None:
-        self.persona: Dict[str, Any] = json.loads(PERSONA_FILE.read_text(encoding="utf-8"))
-        self.phone: str = self.persona.get("phone", DEFAULT_PHONE)
+    def __init__(self, slug: str = DEFAULT_SLUG) -> None:
+        self.slug = slug
+        persona_file = ROOT / "data/personas" / f"{slug}.json"
+        self.persona: Dict[str, Any] = json.loads(persona_file.read_text(encoding="utf-8"))
+        phone = self.persona.get("phone") or (DEFAULT_PHONE if slug == DEFAULT_SLUG else "")
+        if not phone:
+            print(f"❌ {persona_file.name} içinde telefon numarası yok")
+            sys.exit(1)
+        self.phone: str = phone
         self.name: str = self.persona.get("display_name", "Bal")
         self.session_path = str(ROOT / "sessions" / f"_{self.phone.replace('+', '')}")
         self.menu: str = self.persona.get("services_menu", "")
@@ -288,8 +306,8 @@ class BalBot:
 
 
 def main() -> None:
-    cmd = sys.argv[1] if len(sys.argv) > 1 else "start"
-    bot = BalBot()
+    cmd = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else "start"
+    bot = BalBot(parse_slug(sys.argv))
     if cmd not in ("auth", "start", "check", "groups"):
         print(__doc__)
         sys.exit(1)

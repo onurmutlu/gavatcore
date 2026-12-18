@@ -30,8 +30,20 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from services.telegram.baron_campaign import StarsShop, Store  # noqa: E402
 
-CONFIG = ROOT / "config/bal_shop.json"
-DB = ROOT / "data/bal_shop.sqlite3"
+def _slug(argv: list) -> str:
+    """`--slug <ad>`: config/<ad>_shop.json, data/<ad>_shop.sqlite3 ve <AD>_SHOP_BOT_TOKEN kullanılır."""
+    if "--slug" in argv and argv.index("--slug") + 1 < len(argv):
+        slug = argv[argv.index("--slug") + 1]
+        if slug.replace("_", "").isalnum() and slug.islower():
+            return slug
+        raise SystemExit("--slug yalnızca küçük harf, rakam ve _ içerebilir")
+    return "bal"
+
+
+SLUG = _slug(sys.argv)
+CONFIG = ROOT / f"config/{SLUG}_shop.json"
+DB = ROOT / f"data/{SLUG}_shop.sqlite3"
+TOKEN_ENV = f"{SLUG.upper()}_SHOP_BOT_TOKEN"
 
 
 def load_shop_config(path: Path = CONFIG) -> Dict[str, Any]:
@@ -54,11 +66,11 @@ def load_shop_config(path: Path = CONFIG) -> Dict[str, Any]:
 async def main() -> None:
     load_dotenv(ROOT / ".env")
     config = load_shop_config()
-    token = os.getenv("BAL_SHOP_BOT_TOKEN")
+    token = os.getenv(TOKEN_ENV)
     if not token:
-        raise SystemExit(".env içinde BAL_SHOP_BOT_TOKEN gerekli (BotFather'dan alınır)")
+        raise SystemExit(f".env içinde {TOKEN_ENV} gerekli (BotFather'dan alınır)")
     if not config["shop_username"]:
-        raise SystemExit("config/bal_shop.json içinde shop_username gerekli")
+        raise SystemExit(f"config/{SLUG}_shop.json içinde shop_username gerekli")
     store = Store(DB)
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=40)) as session:
         async def api(method: str, **payload: Any) -> Any:
@@ -73,7 +85,7 @@ async def main() -> None:
 
         me = await api("getMe")
         if me["username"].lower() != config["shop_username"].lstrip("@").lower():
-            raise SystemExit("Token, bal_shop.json'daki mağaza botuna ait değil")
+            raise SystemExit(f"Token, {SLUG}_shop.json'daki mağaza botuna ait değil")
         if (await api("getWebhookInfo")).get("url"):
             raise SystemExit("Botta webhook etkin; polling başlatılamaz")
         shop = StarsShop(api, config, store)
