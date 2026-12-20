@@ -44,3 +44,42 @@ async def get_scoped_actor(tenant: str, persona: str,
     return actor
 
 router = build_router(get_scoped_actor, get_admin)
+
+from character_engine.adaptive_dataset_admin import DatasetAdmin
+from character_engine.adaptive_persona import Scope
+from pydantic import BaseModel, StrictBool
+
+def get_dataset_admin():
+    path = Path(os.environ["ADAPTIVE_DB_PATH"])
+    if not path.is_absolute():
+        raise RuntimeError("ADAPTIVE_DB_PATH must be absolute")
+    db = sqlite3.connect(str(path), timeout=5, check_same_thread=False)
+    try:
+        yield DatasetAdmin(db, lambda actor, scope, action:
+            str(actor.id) == scope.tenant and action in {"dataset_read","dataset_review"})
+    finally:
+        db.close()
+
+class DatasetReview(BaseModel):
+    approve: StrictBool
+    privacy_reviewed: StrictBool = False
+
+@router.get("/{tenant}/{persona}/dataset")
+def dataset_list(tenant: str, persona: str, actor=Depends(get_scoped_actor), admin=Depends(get_dataset_admin)):
+    return admin.list(actor, Scope(tenant,persona))
+
+@router.get("/{tenant}/{persona}/dataset/metrics")
+def dataset_metrics(tenant: str, persona: str, actor=Depends(get_scoped_actor), admin=Depends(get_dataset_admin)):
+    return admin.metrics(actor, Scope(tenant,persona))
+
+@router.patch("/{tenant}/{persona}/dataset/{candidate_id}")
+def dataset_review(tenant: str, persona: str, candidate_id: int, body: DatasetReview,
+                   actor=Depends(get_scoped_actor), admin=Depends(get_dataset_admin)):
+    try:
+        admin.review(actor, Scope(tenant,persona), candidate_id,
+                     approve=body.approve, privacy_reviewed=body.privacy_reviewed)
+    except PermissionError:
+        raise HTTPException(403, "Review not authorized")
+    except LookupError:
+        raise HTTPException(404, "Candidate not found")
+    return {"ok":True}
