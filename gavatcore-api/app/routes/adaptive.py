@@ -2,7 +2,11 @@
 import os
 import sqlite3
 from pathlib import Path
-from app.core.dependencies import get_current_user
+from fastapi import Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.core.dependencies import get_current_user, get_db
+from app.models.bot_instance import BotInstance
 from apis.adaptive_persona_api import build_router
 from character_engine.adaptive_admin import AdaptiveAdmin
 from character_engine.adaptive_persona import RuleStore
@@ -21,4 +25,22 @@ def get_admin():
     finally:
         db.close()
 
-router = build_router(get_current_user, get_admin)
+async def get_scoped_actor(tenant: str, persona: str,
+                           actor=Depends(get_current_user),
+                           db: AsyncSession=Depends(get_db)):
+    # Persona namespace is the canonical decimal bot instance ID.
+    if str(actor.id) != tenant:
+        raise HTTPException(403, "Access denied")
+    try:
+        bot_id = int(persona)
+        if not 0 < bot_id <= 2147483647 or str(bot_id) != persona:
+            raise ValueError()
+    except ValueError:
+        raise HTTPException(404, "Bot not found")
+    result = await db.execute(select(BotInstance.id).where(
+        BotInstance.id == bot_id, BotInstance.user_id == actor.id))
+    if result.scalar_one_or_none() is None:
+        raise HTTPException(404, "Bot not found")
+    return actor
+
+router = build_router(get_scoped_actor, get_admin)
