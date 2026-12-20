@@ -19,3 +19,14 @@ def revoke_sources(db,scope,subject):
         (scope.tenant,scope.persona,scope.tenant,scope.persona,subject))
     db.execute("DELETE FROM adaptive_rule_sources WHERE tenant=? AND persona=? AND subject=?",
         (scope.tenant,scope.persona,subject))
+
+def quarantine_untracked(db,scope):
+    """Explicit migration; archive untracked rules, including manually created ones."""
+    with db:
+        ensure(db)
+        result=db.execute("""UPDATE adaptive_rules SET status='archived'
+            WHERE tenant=? AND persona=? AND status!='archived' AND NOT EXISTS
+            (SELECT 1 FROM adaptive_rule_sources s WHERE s.tenant=adaptive_rules.tenant
+             AND s.persona=adaptive_rules.persona AND s.rule_id=adaptive_rules.id)""",
+            (scope.tenant,scope.persona))
+        return result.rowcount
