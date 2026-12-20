@@ -885,3 +885,15 @@ class SaasApiService {
     return await _apiService.getAvailablePersonalities();
   }
 }
+
+class AdaptiveApiService {
+  final Dio _dio = _createDio();
+  String _url(int tenant, int bot) => '${ApiConfig.baseUrl}/adaptive/$tenant/$bot/rules';
+  Future<List<Map<String,dynamic>>> rules(int tenant, int bot, String status) async {
+    final response = await _dio.get(_url(tenant,bot), queryParameters: {'status':status});
+    return (response.data as List).map((v) => Map<String,dynamic>.from(v as Map)).toList();
+  }
+  Future<void> review(int tenant, int bot, int id, String status) async {
+    await _dio.patch('${_url(tenant,bot)}/$id', data: {'status':status});
+  }
+}
