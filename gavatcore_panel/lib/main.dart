@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
+import 'app_router.dart' as router;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -47,7 +48,8 @@ class GavatCoreApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const TelegramAuthScreen(),
+      initialRoute: '/',
+      onGenerateRoute: router.AppRouter.generateRoute,
       debugShowCheckedModeBanner: false,
     );
   }
