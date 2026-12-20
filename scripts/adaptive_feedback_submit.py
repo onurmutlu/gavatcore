@@ -12,7 +12,8 @@ def main():
     p.add_argument("--budget-db",required=True)
     p.add_argument("--tenant",type=int,required=True)
     p.add_argument("--bot",type=int,required=True)
-    p.add_argument("--subject",type=int,required=True)
+    p.add_argument("--subject",type=int)
+    p.add_argument("--candidate-id",type=int,help="Extract a rule from an approved candidate")
     p.add_argument("--model",required=True)
     p.add_argument("--cap-microusd",type=int,required=True)
     p.add_argument("--request-ceiling-microusd",type=int,required=True)
@@ -23,6 +24,22 @@ def main():
     if not Path(a.db).is_absolute() or not Path(a.db).is_file():
         p.error("Existing absolute database path required")
     scope=worker_scope(a.tenant,a.bot)
+    if a.candidate_id is not None:
+        from contextlib import closing
+        import sqlite3
+        from openai import OpenAI
+        from character_engine.adaptive_rule_learning import extract_rule
+        runtime=LearningRuntime.configure(client=OpenAI(max_retries=0),model=a.model,
+            budget_path=a.budget_db,cap_microusd=a.cap_microusd,
+            request_ceiling_microusd=a.request_ceiling_microusd,enabled=True)
+        with closing(sqlite3.connect(a.db,timeout=5)) as db:
+            result=extract_rule(db,scope,a.candidate_id,actor="local-operator",
+                authorize=lambda actor,s,action:actor=="local-operator" and s==scope and action=="dataset_review",
+                client=runtime.client,model=runtime.model,reserve_budget=runtime.ledger.reserve,enabled=True)
+        print(json.dumps({"rule_id":result,"reserved_microusd":runtime.ledger.reserved()}))
+        return
+    if a.subject is None:
+        p.error("--subject required for feedback")
     raw=sys.stdin.read(32769)
     if len(raw)>32768:
         p.error("Input too large")
