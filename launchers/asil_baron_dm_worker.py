@@ -110,13 +110,13 @@ async def main() -> None:
             from character_engine.adaptive_worker import worker_instructions
             return await asyncio.to_thread(worker_instructions,
                 os.environ["ADAPTIVE_DB_PATH"], int(row[3]), int(row[2]), base)
-        async def learning_command_loader(subject, command):
+        async def learning_command_loader(subject, command, delivered=False):
             if not adaptive_enabled:
                 return None
             from character_engine.adaptive_worker import worker_learning_command
             return await asyncio.to_thread(worker_learning_command,
                 os.environ["ADAPTIVE_DB_PATH"], int(row[3]), int(row[2]), subject, command,
-                False)  # Enrollment stays disabled until notice delivery is verified.
+                os.getenv("ADAPTIVE_ENROLLMENT_ENABLED") == "1", delivered)
         handler = AsilBaronDMHandler(client, "asilbaron", {
             "settings_loader": lambda: load_panel_switches(ROOT / DB_PATH, int(row[2]), int(row[3])),
             "persona_loader": persona_loader,
