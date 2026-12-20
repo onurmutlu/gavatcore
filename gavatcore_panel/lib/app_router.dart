@@ -8,6 +8,7 @@ import 'core/providers/auth_provider.dart';
 import 'core/services/api_service.dart';
 import 'adaptive_learning_screen.dart';
 import 'adaptive_dataset_screen.dart';
+import 'mobile_bot_inventory.dart';
 
 class AppRouter {
   static Route<dynamic> generateRoute(RouteSettings settings) {
@@ -173,40 +174,7 @@ class _MainAppScreenState extends State<MainAppScreen> {
     );
   }
 
-  Widget _buildBotsContent() {
-    return const Scaffold(
-      backgroundColor: Color(0xFF0A0A0F),
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.smart_toy,
-              size: 64,
-              color: Colors.purple,
-            ),
-            SizedBox(height: 16),
-            Text(
-              'Bot Management',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            SizedBox(height: 8),
-            Text(
-              'Coming Soon',
-              style: TextStyle(
-                color: Colors.grey,
-                fontSize: 16,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _buildBotsContent() => const MobileBotInventory();
 
   Widget _buildAnalyticsContent() {
     return const Scaffold(
