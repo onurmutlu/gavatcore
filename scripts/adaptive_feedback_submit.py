@@ -19,7 +19,12 @@ def main():
     p.add_argument("--request-ceiling-microusd",type=int,required=True)
     p.add_argument("--confirm-paid-call",action="store_true")
     p.add_argument("--run-queue",action="store_true")
+    p.add_argument("--batch-limit",type=int,default=1)
     a=p.parse_args()
+    if not 1<=a.batch_limit<=100:
+        p.error("Batch limit must be 1–100")
+    if a.run_queue and a.candidate_id is not None:
+        p.error("Choose queue or individual candidate")
     if not a.confirm_paid_call:
         p.error("Explicit paid-call approval required")
     if not Path(a.db).is_absolute() or not Path(a.db).is_file():
@@ -39,7 +44,7 @@ def main():
                 client=runtime.client,model=runtime.model,reserve_budget=runtime.ledger.reserve,enabled=True)
             if a.run_queue:
                 from character_engine.adaptive_rule_queue import RuleQueue
-                result=RuleQueue(db).run_one(scope,**options)
+                result=RuleQueue(db).drain(scope,limit=a.batch_limit,**options)
             else:
                 result=extract_rule(db,scope,a.candidate_id,**options)
         print(json.dumps({"rule_id":result,"reserved_microusd":runtime.ledger.reserved()}))
