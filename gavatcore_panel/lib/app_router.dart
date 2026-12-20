@@ -5,6 +5,8 @@ import 'features/messaging/messaging_screen.dart';
 import 'features/dashboard/dashboard_screen.dart';
 import 'features/auth/login_screen.dart';
 import 'core/providers/auth_provider.dart';
+import 'core/services/api_service.dart';
+import 'adaptive_learning_screen.dart';
 
 class AppRouter {
   static Route<dynamic> generateRoute(RouteSettings settings) {
@@ -256,6 +258,35 @@ class _MainAppScreenState extends State<MainAppScreen> {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              if (const bool.fromEnvironment('ADAPTIVE_API_ENABLED'))
+                ListTile(
+                  leading: const Icon(Icons.psychology),
+                  title: const Text('Adaptive Learning'),
+                  onTap: () async {
+                    try {
+                      final api = ref.read(apiServiceProvider);
+                      final user = await api.getCurrentUser();
+                      final bots = await api.getUserBots();
+                      if (!context.mounted) return;
+                      final bot = await showDialog<int>(context: context, builder: (ctx) =>
+                        SimpleDialog(title: const Text('Select bot'), children: [
+                          for (final b in bots)
+                            if (b['id'] is int) SimpleDialogOption(
+                              onPressed: () => Navigator.pop(ctx, b['id'] as int),
+                              child: Text(b['bot_name'].toString()))
+                        ]));
+                      if (bot == null || !context.mounted) return;
+                      final adaptive = AdaptiveApiService();
+                      Navigator.push(context, MaterialPageRoute(builder: (_) =>
+                        AdaptiveLearningScreen(
+                          load: (status) => adaptive.rules(user.id, bot, status),
+                          review: (id,status) => adaptive.review(user.id,bot,id,status))));
+                    } catch (_) {
+                      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Adaptive API unavailable')));
+                    }
+                  },
+                ),
               ListTile(
                 leading: const Icon(Icons.logout, color: Colors.red),
                 title: const Text(
