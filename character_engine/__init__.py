@@ -1,21 +1,21 @@
-"""
-🧠 GAVATCore Character Engine
-Modüler karakter yönetim sistemi - Her bot için özel kişilik ve GPT destekli yanıt motoru
-"""
-
-from .character_manager import CharacterManager, CharacterConfig
-from .gpt_reply_generator import GPTReplyGenerator
-from .personality_router import PersonalityRouter, ReplyType
-from .fallback_reply_manager import FallbackReplyManager
-from .memory_context_tracker import MemoryContextTracker
+"""GAVATCore character engine with lazy legacy exports."""
+from importlib import import_module
 
 __version__ = "2.0.0"
-__all__ = [
-    "CharacterManager",
-    "CharacterConfig",
-    "GPTReplyGenerator", 
-    "PersonalityRouter",
-    "ReplyType",
-    "FallbackReplyManager",
-    "MemoryContextTracker"
-] 
+_exports = {
+    "CharacterManager": "character_manager",
+    "CharacterConfig": "character_manager",
+    "GPTReplyGenerator": "gpt_reply_generator",
+    "PersonalityRouter": "personality_router",
+    "ReplyType": "personality_router",
+    "FallbackReplyManager": "fallback_reply_manager",
+    "MemoryContextTracker": "memory_context_tracker",
+}
+__all__ = list(_exports)
+
+def __getattr__(name):
+    if name not in _exports:
+        raise AttributeError(name)
+    value = getattr(import_module("." + _exports[name], __name__), name)
+    globals()[name] = value
+    return value
