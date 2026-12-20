@@ -165,12 +165,14 @@ class AsilBaronDMHandler:
 
         chat_id = int(event.chat_id)
         command = text.casefold()
-        if command in {"/learn_on", "/learn_confirm", "/learn_off", "/learn_status"}:
+        if command in {"/learn_on", "/learn_confirm", "/learn_off", "/learn_status", "/learn_openai_on", "/learn_openai_confirm", "/learn_openai_off"}:
             loader = self.config.get("learning_command_loader")
             if loader and event.sender_id == chat_id:
                 response = await loader(chat_id, command)
                 if response:
                     await self._send_local(event, [response])
+                    if command in {"/learn_on", "/learn_openai_on"}:
+                        await loader(chat_id, command, delivered=True)
             return
         if command == "/ai_on":
             self.preferences.set(chat_id, "enabled")
