@@ -12,7 +12,7 @@ def main():
     parser.add_argument("--db",required=True)
     parser.add_argument("--tenant",type=int,required=True)
     parser.add_argument("--bot",type=int,required=True)
-    parser.add_argument("action",choices=["list","metrics","approve","delete","rules","rule-approve","rule-archive"])
+    parser.add_argument("action",choices=["list","metrics","approve","delete","rules","rule-approve","rule-archive","quarantine-legacy"])
     parser.add_argument("--id",type=int)
     parser.add_argument("--privacy-reviewed",action="store_true")
     args=parser.parse_args()
@@ -23,7 +23,14 @@ def main():
     with closing(sqlite3.connect(str(path),timeout=5)) as db:
         admin=DatasetAdmin(db,lambda actor,s,action:actor=="local-operator" and s==scope)
         actor="local-operator"
-        if args.action in {"rules","rule-approve","rule-archive"}:
+        if args.action=="quarantine-legacy":
+            if not args.privacy_reviewed:
+                parser.error("Explicit migration approval required")
+            from character_engine.adaptive_persona import RuleStore
+            from character_engine.adaptive_provenance import quarantine_untracked
+            RuleStore(db)
+            print(json.dumps({"archived":quarantine_untracked(db,scope)}))
+        elif args.action in {"rules","rule-approve","rule-archive"}:
             from character_engine.adaptive_persona import RuleStore
             from character_engine.adaptive_memory import MemoryStore
             from character_engine.adaptive_admin import AdaptiveAdmin
