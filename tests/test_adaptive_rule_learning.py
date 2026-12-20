@@ -37,3 +37,25 @@ def test_approved_example():
     e.set(scope,"3",False)
     assert extract_rule(db,scope,rid,**args) is None
     assert len(calls)==1
+
+def test_provenance_revocation():
+    from character_engine.adaptive_persona import RuleStore
+    from character_engine.adaptive_consent import TrainingConsent
+    from character_engine.adaptive_external_consent import ExternalConsent
+    from character_engine.adaptive_provenance import record_source
+    db=sqlite3.connect(":memory:")
+    scope,other=Scope("1","2"),Scope("2","2")
+    rules=RuleStore(db)
+    training=TrainingConsent(db)
+    external=ExternalConsent(db)
+    training.set(scope,"3",True)
+    external.set(scope,"3",True)
+    rid=rules.propose(scope,"Generic rule")
+    unrelated=rules.propose(other,"Generic rule")
+    record_source(db,scope,rid,"3",1)
+    rules.review(scope,rid,"approved")
+    rules.review(other,unrelated,"approved")
+    external.set(scope,"3",False)
+    assert not rules.approved(scope)
+    assert rules.approved(other)==["Generic rule"]
+    assert training.allowed(scope,"3")
