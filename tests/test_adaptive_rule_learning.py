@@ -59,3 +59,19 @@ def test_provenance_revocation():
     assert not rules.approved(scope)
     assert rules.approved(other)==["Generic rule"]
     assert training.allowed(scope,"3")
+
+def test_legacy_quarantine():
+    from character_engine.adaptive_persona import RuleStore
+    from character_engine.adaptive_provenance import record_source,quarantine_untracked
+    db=sqlite3.connect(":memory:")
+    scope,other=Scope("1","2"),Scope("2","2")
+    rules=RuleStore(db)
+    for s,rule in [(scope,"Legacy"),(scope,"Tracked"),(other,"Other")]:
+        rid=rules.propose(s,rule)
+        rules.review(s,rid,"approved")
+        if rule=="Tracked":
+            record_source(db,s,rid,"3",1)
+    assert quarantine_untracked(db,scope)==1
+    assert rules.approved(scope)==["Tracked"]
+    assert rules.approved(other)==["Other"]
+    assert quarantine_untracked(db,scope)==0
