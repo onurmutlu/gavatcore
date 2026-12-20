@@ -102,12 +102,20 @@ async def main() -> None:
         me = await client.get_me()
         if not me or me.id != row[1] or me.phone != phone.lstrip("+"):
             raise RuntimeError("Asil Baron panel session identity mismatch")
+        adaptive_enabled = os.getenv("ADAPTIVE_WORKER_ENABLED") == "1"
+        async def persona_loader():
+            base = await load_panel_persona(ROOT / DB_PATH, int(row[2]), int(row[3]))
+            if not adaptive_enabled:
+                return base
+            from character_engine.adaptive_worker import worker_instructions
+            return await asyncio.to_thread(worker_instructions,
+                os.environ["ADAPTIVE_DB_PATH"], int(row[3]), int(row[2]), base)
         handler = AsilBaronDMHandler(client, "asilbaron", {
             "settings_loader": lambda: load_panel_switches(ROOT / DB_PATH, int(row[2]), int(row[3])),
-            "persona_loader": lambda: load_panel_persona(ROOT / DB_PATH, int(row[2]), int(row[3])),
+            "persona_loader": persona_loader,
             "persona_file": str(ROOT / "data/personas/asil_baron.json"),
             "auto_reply": True,
-            "require_opt_in": False,
+            "require_opt_in": True,
             "hybrid_mode": False,
             "ai_provider": "grok",
             "grok_only": True,
