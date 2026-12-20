@@ -75,3 +75,21 @@ def test_legacy_quarantine():
     assert rules.approved(scope)==["Tracked"]
     assert rules.approved(other)==["Other"]
     assert quarantine_untracked(db,scope)==0
+
+def test_rule_queue_revocation():
+    from character_engine.adaptive_rule_queue import RuleQueue
+    from character_engine.adaptive_dataset import DatasetStore
+    db=sqlite3.connect(":memory:")
+    scope=Scope("1","2")
+    queue=RuleQueue(db)
+    queue.training.set(scope,"3",True)
+    queue.external.set(scope,"3",True)
+    store=DatasetStore(db)
+    cid=store.add(scope,"3",{"input":"generic question","output":"generic answer","status":"pending_privacy_review"},consent=True)
+    assert not queue.enqueue(scope,cid)
+    store.approve(scope,cid,privacy_reviewed=True)
+    assert queue.enqueue(scope,cid)
+    assert not queue.enqueue(scope,cid)
+    queue.external.set(scope,"3",False)
+    assert queue.run_one(scope,actor="op",authorize=lambda *a:True,client=None,model="test",reserve_budget=lambda *a:False,enabled=True) is None
+    assert db.execute("SELECT status FROM adaptive_rule_queue").fetchone()[0]=="skipped"
