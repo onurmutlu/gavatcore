@@ -93,3 +93,21 @@ def test_rule_queue_revocation():
     queue.external.set(scope,"3",False)
     assert queue.run_one(scope,actor="op",authorize=lambda *a:True,client=None,model="test",reserve_budget=lambda *a:False,enabled=True) is None
     assert db.execute("SELECT status FROM adaptive_rule_queue").fetchone()[0]=="skipped"
+
+def test_queue_recovery_and_batch():
+    import pytest
+    from character_engine.adaptive_rule_queue import RuleQueue
+    db=sqlite3.connect(":memory:")
+    scope,other=Scope("1","2"),Scope("2","2")
+    queue=RuleQueue(db)
+    with db:
+        for s in (scope,other):
+            db.execute("INSERT INTO adaptive_rule_queue VALUES(?,?,1,'running')",(s.tenant,s.persona))
+    auth=lambda *a:True
+    with pytest.raises(ValueError):
+        queue.recover_interrupted(scope,actor="op",authorize=auth)
+    assert queue.recover_interrupted(scope,actor="op",authorize=auth,worker_stopped=True)==1
+    assert db.execute("SELECT status FROM adaptive_rule_queue WHERE tenant='2'").fetchone()[0]=="running"
+    assert queue.drain(scope,enabled=False)==[]
+    with pytest.raises(ValueError):
+        queue.drain(scope,limit=101)
