@@ -51,3 +51,27 @@ class RuleQueue:
             with self.db:
                 self.db.execute("UPDATE adaptive_rule_queue SET status=? WHERE tenant=? AND persona=? AND candidate_id=?",
                     (status,scope.tenant,scope.persona,cid))
+
+    def recover_interrupted(self,scope,*,actor,authorize,worker_stopped=False):
+        """Only after operator verifies all workers for this scope have stopped.
+        Do not retry automatically: a provider request may already have been billed."""
+        if authorize(actor,scope,"dataset_review") is not True:
+            raise PermissionError("Forbidden")
+        if worker_stopped is not True:
+            raise ValueError("Stop workers before recovery")
+        with self.db:
+            return self.db.execute("UPDATE adaptive_rule_queue SET status='failed' WHERE tenant=? AND persona=? AND status='running'",
+                (scope.tenant,scope.persona)).rowcount
+
+    def drain(self,scope,*,limit=10,**options):
+        if type(limit) is not int or not 1<=limit<=100:
+            raise ValueError("Invalid batch limit")
+        results=[]
+        for _ in range(limit):
+            if not self.db.execute("SELECT 1 FROM adaptive_rule_queue WHERE tenant=? AND persona=? AND status='pending' LIMIT 1",
+                (scope.tenant,scope.persona)).fetchone():
+                break
+            if options.get("enabled") is not True:
+                break
+            results.append(self.run_one(scope,**options))
+        return results
