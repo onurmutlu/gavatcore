@@ -7,6 +7,7 @@ import 'features/auth/login_screen.dart';
 import 'core/providers/auth_provider.dart';
 import 'core/services/api_service.dart';
 import 'adaptive_learning_screen.dart';
+import 'adaptive_dataset_screen.dart';
 
 class AppRouter {
   static Route<dynamic> generateRoute(RouteSettings settings) {
@@ -276,6 +277,18 @@ class _MainAppScreenState extends State<MainAppScreen> {
                               child: Text(b['bot_name'].toString()))
                         ]));
                       if (bot == null || !context.mounted) return;
+                      final mode = await showDialog<String>(context: context,builder:(ctx)=>SimpleDialog(
+                        title: const Text('Learning Center'),children:[
+                          SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,'rules'),child:const Text('Persona Rules')),
+                          SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,'dataset'),child:const Text('Training Dataset'))]));
+                      if (!context.mounted || mode == null) return;
+                      if (mode == 'dataset') {
+                        final dataset = AdaptiveDatasetApiService();
+                        Navigator.push(context,MaterialPageRoute(builder:(_)=>AdaptiveDatasetScreen(
+                          load:()=>dataset.load(user.id,bot),
+                          review:(id,approve,privacy)=>dataset.review(user.id,bot,id,approve,privacy))));
+                        return;
+                      }
                       final adaptive = AdaptiveApiService();
                       Navigator.push(context, MaterialPageRoute(builder: (_) =>
                         AdaptiveLearningScreen(
