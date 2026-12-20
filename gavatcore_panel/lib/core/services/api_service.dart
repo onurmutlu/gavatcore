@@ -897,3 +897,15 @@ class AdaptiveApiService {
     await _dio.patch('${_url(tenant,bot)}/$id', data: {'status':status});
   }
 }
+
+class AdaptiveDatasetApiService {
+  final Dio _dio = _createDio();
+  String _url(int tenant,int bot) => '${ApiConfig.baseUrl}/adaptive/$tenant/$bot/dataset';
+  Future<List<Map<String,dynamic>>> load(int tenant,int bot) async {
+    final response=await _dio.get(_url(tenant,bot));
+    return (response.data as List).map((e)=>Map<String,dynamic>.from(e as Map)).toList();
+  }
+  Future<void> review(int tenant,int bot,int id,bool approve,bool privacyReviewed) async {
+    await _dio.patch('${_url(tenant,bot)}/$id',data:{'approve':approve,'privacy_reviewed':privacyReviewed});
+  }
+}
