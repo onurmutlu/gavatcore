@@ -29,4 +29,12 @@ def extract_rule(db,scope,candidate_id,*,actor,authorize,client,model,reserve_bu
         if not allowed():
             raise PermissionError("Consent revoked")
         return mask(response.output_text)
-    return propose_from_feedback(RuleStore(db),scope,Feedback(mask(original),mask(corrected)),extract,consent=True)
+    store=RuleStore(db)
+    from .adaptive_provenance import record_source, revoke_sources
+    rule_id=propose_from_feedback(store,scope,Feedback(mask(original),mask(corrected)),extract,consent=True)
+    if rule_id is not None:
+        record_source(db,scope,rule_id,subject,candidate_id)
+        if not allowed():
+            revoke_sources(db,scope,subject)
+            return None
+    return rule_id
