@@ -18,13 +18,14 @@ def main():
     p.add_argument("--cap-microusd",type=int,required=True)
     p.add_argument("--request-ceiling-microusd",type=int,required=True)
     p.add_argument("--confirm-paid-call",action="store_true")
+    p.add_argument("--run-queue",action="store_true")
     a=p.parse_args()
     if not a.confirm_paid_call:
         p.error("Explicit paid-call approval required")
     if not Path(a.db).is_absolute() or not Path(a.db).is_file():
         p.error("Existing absolute database path required")
     scope=worker_scope(a.tenant,a.bot)
-    if a.candidate_id is not None:
+    if a.candidate_id is not None or a.run_queue:
         from contextlib import closing
         import sqlite3
         from openai import OpenAI
@@ -33,9 +34,14 @@ def main():
             budget_path=a.budget_db,cap_microusd=a.cap_microusd,
             request_ceiling_microusd=a.request_ceiling_microusd,enabled=True)
         with closing(sqlite3.connect(a.db,timeout=5)) as db:
-            result=extract_rule(db,scope,a.candidate_id,actor="local-operator",
+            options=dict(actor="local-operator",
                 authorize=lambda actor,s,action:actor=="local-operator" and s==scope and action=="dataset_review",
                 client=runtime.client,model=runtime.model,reserve_budget=runtime.ledger.reserve,enabled=True)
+            if a.run_queue:
+                from character_engine.adaptive_rule_queue import RuleQueue
+                result=RuleQueue(db).run_one(scope,**options)
+            else:
+                result=extract_rule(db,scope,a.candidate_id,**options)
         print(json.dumps({"rule_id":result,"reserved_microusd":runtime.ledger.reserved()}))
         return
     if a.subject is None:
