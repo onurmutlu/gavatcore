@@ -30,3 +30,8 @@ class TrainingConsent:
             if not granted:
                 self.db.execute("DELETE FROM adaptive_training WHERE tenant=? AND persona=? AND subject=?",
                     (scope.tenant,scope.persona,subject))
+            if not granted:
+                from .adaptive_provenance import revoke_sources
+                # Schema initialization must not commit the consent transaction.
+                if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='adaptive_rules'").fetchone():
+                    revoke_sources(self.db,scope,subject)
