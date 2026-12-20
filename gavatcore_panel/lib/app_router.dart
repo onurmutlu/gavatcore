@@ -84,27 +84,27 @@ class _MainAppScreenState extends State<MainAppScreen> {
   final List<NavigationItem> _navigationItems = [
     NavigationItem(
       icon: Icons.dashboard,
-      label: 'Dashboard',
+      label: 'Merkez',
       color: const Color(0xFF4CAF50),
     ),
     NavigationItem(
       icon: Icons.telegram,
-      label: 'Messaging',
+      label: 'Sohbet',
       color: const Color(0xFF2196F3),
     ),
     NavigationItem(
       icon: Icons.smart_toy,
-      label: 'Bots',
+      label: 'Botlar',
       color: const Color(0xFF9C27B0),
     ),
     NavigationItem(
       icon: Icons.analytics,
-      label: 'Analytics',
+      label: 'AI Lab',
       color: const Color(0xFFFF9800),
     ),
     NavigationItem(
       icon: Icons.settings,
-      label: 'Settings',
+      label: 'Ayarlar',
       color: const Color(0xFF757575),
     ),
   ];
@@ -145,7 +145,7 @@ class _MainAppScreenState extends State<MainAppScreen> {
                 const DashboardScreen(),
                 const MessagingScreen(),
                 _buildBotsContent(),
-                _buildAnalyticsContent(),
+                _buildSettingsContent(learningOnly: true),
                 _buildSettingsContent(),
               ],
             ),
@@ -211,12 +211,12 @@ class _MainAppScreenState extends State<MainAppScreen> {
     );
   }
 
-  Widget _buildSettingsContent() {
+  Widget _buildSettingsContent({bool learningOnly = false}) {
     return Scaffold(
       backgroundColor: const Color(0xFF0A0A0F),
       appBar: AppBar(
-        title: const Text(
-          'Settings',
+        title: Text(
+          learningOnly ? 'AI Lab' : 'Ayarlar',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
         ),
         backgroundColor: const Color(0xFF1A1A2E),
@@ -227,7 +227,9 @@ class _MainAppScreenState extends State<MainAppScreen> {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              if (const bool.fromEnvironment('ADAPTIVE_API_ENABLED'))
+              if (learningOnly && !const bool.fromEnvironment('ADAPTIVE_API_ENABLED'))
+                const ListTile(title: Text('AI Lab devre dışı'), subtitle: Text('Backend doğrulaması bekleniyor.')),
+              if (learningOnly && const bool.fromEnvironment('ADAPTIVE_API_ENABLED'))
                 ListTile(
                   leading: const Icon(Icons.psychology),
                   title: const Text('Adaptive Learning'),
@@ -268,7 +270,7 @@ class _MainAppScreenState extends State<MainAppScreen> {
                     }
                   },
                 ),
-              ListTile(
+              if (!learningOnly) ListTile(
                 leading: const Icon(Icons.logout, color: Colors.red),
                 title: const Text(
                   'Logout',
