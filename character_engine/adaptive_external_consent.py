@@ -21,3 +21,8 @@ class ExternalConsent:
             self.db.execute("""INSERT INTO adaptive_external_consent VALUES(?,?,?,'openai',?)
                 ON CONFLICT(tenant,persona,subject,provider) DO UPDATE SET granted=excluded.granted""",
                 (scope.tenant,scope.persona,subject,int(granted)))
+            if not granted:
+                from .adaptive_provenance import revoke_sources
+                # Schema initialization must not commit the consent transaction.
+                if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='adaptive_rules'").fetchone():
+                    revoke_sources(self.db,scope,subject)
