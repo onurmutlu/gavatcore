@@ -15,6 +15,7 @@ def main():
     parser.add_argument("action",choices=["list","metrics","approve","delete","rules","rule-approve","rule-archive","quarantine-legacy"])
     parser.add_argument("--id",type=int)
     parser.add_argument("--privacy-reviewed",action="store_true")
+    parser.add_argument("--queue-rule",action="store_true")
     args=parser.parse_args()
     path=Path(args.db)
     if not path.is_absolute() or not path.is_file():
@@ -53,7 +54,11 @@ def main():
             if args.id is None:
                 parser.error("--id required")
             admin.review(actor,scope,args.id,approve=args.action=="approve",privacy_reviewed=args.privacy_reviewed)
-            print("OK")
+            if args.action=="approve" and args.queue_rule:
+                from character_engine.adaptive_rule_queue import RuleQueue
+                print(json.dumps({"queued":RuleQueue(db).enqueue(scope,args.id)}))
+            else:
+                print("OK")
 
 if __name__=="__main__":
     main()
