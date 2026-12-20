@@ -29,12 +29,30 @@ def extract_rule(db,scope,candidate_id,*,actor,authorize,client,model,reserve_bu
         if not allowed():
             raise PermissionError("Consent revoked")
         return mask(response.output_text)
-    store=RuleStore(db)
-    from .adaptive_provenance import record_source, revoke_sources
-    rule_id=propose_from_feedback(store,scope,Feedback(mask(original),mask(corrected)),extract,consent=True)
-    if rule_id is not None:
-        record_source(db,scope,rule_id,subject,candidate_id)
-        if not allowed():
-            revoke_sources(db,scope,subject)
-            return None
-    return rule_id
+    RuleStore(db)
+    from .adaptive_provenance import ensure
+    class AtomicSourceStore:
+        def propose(self, scoped, rule):
+            rule=rule.strip()
+            if not 0<len(rule)<=500:
+                raise ValueError("Invalid rule")
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                ensure(db)
+                current=db.execute("SELECT 1 FROM adaptive_training WHERE tenant=? AND persona=? AND id=? AND subject=? AND approved=1",
+                    (scope.tenant,scope.persona,candidate_id,subject)).fetchone()
+                if not allowed() or not current:
+                    db.rollback()
+                    return None
+                db.execute("INSERT OR IGNORE INTO adaptive_rules(tenant,persona,rule) VALUES(?,?,?)",
+                    (scope.tenant,scope.persona,rule))
+                rid=db.execute("SELECT id FROM adaptive_rules WHERE tenant=? AND persona=? AND rule=?",
+                    (scope.tenant,scope.persona,rule)).fetchone()[0]
+                db.execute("INSERT OR IGNORE INTO adaptive_rule_sources VALUES(?,?,?,?,?)",
+                    (scope.tenant,scope.persona,rid,subject,candidate_id))
+                db.commit()
+                return rid
+            except BaseException:
+                db.rollback()
+                raise
+    return propose_from_feedback(AtomicSourceStore(),scope,Feedback(mask(original),mask(corrected)),extract,consent=True)
