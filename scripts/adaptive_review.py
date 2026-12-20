@@ -1,0 +1,37 @@
+"""Local trusted operator CLI. Requires OS-level database access; no network."""
+import argparse
+import json
+import sqlite3
+from pathlib import Path
+from contextlib import closing
+from character_engine.adaptive_worker import worker_scope
+from character_engine.adaptive_dataset_admin import DatasetAdmin
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--db",required=True)
+    parser.add_argument("--tenant",type=int,required=True)
+    parser.add_argument("--bot",type=int,required=True)
+    parser.add_argument("action",choices=["list","metrics","approve","delete"])
+    parser.add_argument("--id",type=int)
+    parser.add_argument("--privacy-reviewed",action="store_true")
+    args=parser.parse_args()
+    path=Path(args.db)
+    if not path.is_absolute() or not path.is_file():
+        parser.error("Existing absolute database path required")
+    scope=worker_scope(args.tenant,args.bot)
+    with closing(sqlite3.connect(str(path),timeout=5)) as db:
+        admin=DatasetAdmin(db,lambda actor,s,action:actor=="local-operator" and s==scope)
+        actor="local-operator"
+        if args.action=="list":
+            print(json.dumps(admin.list(actor,scope),ensure_ascii=False))
+        elif args.action=="metrics":
+            print(json.dumps(admin.metrics(actor,scope)))
+        else:
+            if args.id is None:
+                parser.error("--id required")
+            admin.review(actor,scope,args.id,approve=args.action=="approve",privacy_reviewed=args.privacy_reviewed)
+            print("OK")
+
+if __name__=="__main__":
+    main()
