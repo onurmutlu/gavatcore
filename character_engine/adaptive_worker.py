@@ -18,3 +18,19 @@ def worker_instructions(path: str, tenant_id: int, bot_id: int, base: str) -> st
         return system
     finally:
         db.close()
+
+def worker_learning_command(path, tenant_id, bot_id, subject, text, enabled=False):
+    from .adaptive_consent import TrainingConsent
+    from .adaptive_learning_commands import handle_learning_command
+    if not Path(path).is_absolute():
+        raise ValueError("Adaptive database path must be absolute")
+    if type(subject) is not int or subject <= 0:
+        return None
+    from contextlib import closing
+    with closing(sqlite3.connect(path, timeout=5)) as db:
+        try:
+            return handle_learning_command(text,scope=worker_scope(tenant_id,bot_id),
+                subject=str(subject),incoming=True,private=True,consent=TrainingConsent(db),
+                operator_enabled=enabled)
+        finally:
+            db.close()
